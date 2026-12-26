@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Segmentación de instrucciones · RISC-V · InsideCPU</title>
+<meta name="description" content="Simulador del cauce de 5 etapas de RISC-V: riesgos estructurales, de datos y de control, y cómo se resuelven.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{
+  --bg:#EDF0F5; --panel:#FFFFFF; --chip:#E1E6EE; --stage:#F6F8FB;
+  --ink:#172033; --muted:#5B657A; --line:#C6CEDB; --trace:#A3AEC0;
+  --if:#2F5BD3; --id:#7C4DDB; --ex:#12866C; --mem:#B85C2C; --wb:#0B83A8;
+  --warn:#B7790A; --bad:#C2412D; --ok:#12866C; --sel:#EEF3FF;
+  --f-display:"Space Grotesk",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0E1420; --panel:#162030; --chip:#121A28; --stage:#0B111B;
+  --ink:#E6EAF2; --muted:#98A2B6; --line:#2C384D; --trace:#3F4D66;
+  --if:#7398FF; --id:#B392FF; --ex:#3CCBA2; --mem:#E08A55; --wb:#38BDF8;
+  --warn:#EDB23E; --bad:#F07A63; --ok:#3CCBA2; --sel:#1A2744;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
+header .eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+header h1{font-family:var(--f-display);font-weight:700;font-size:clamp(26px,3.6vw,38px);line-height:1.05;margin:4px 0 6px}
+header p{margin:0 0 16px;max-width:75ch;color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+h2{font-family:var(--f-display);font-size:18px;margin:0 0 10px}
+.cfg{display:grid;gap:14px}
+@media (min-width:900px){.cfg{grid-template-columns:minmax(0,1fr) 340px}}
+textarea{width:100%;min-height:190px;font-family:var(--f-mono);font-size:14px;background:var(--stage);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
+label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+select{width:100%;font:inherit;padding:7px 8px;border-radius:8px;border:1px solid var(--line);background:var(--stage);color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{flex:1;border:0;background:var(--stage);color:var(--ink);font:inherit;font-size:14px;padding:7px 6px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--if);color:#fff;font-weight:600}
+.hint{font-size:12.5px;color:var(--muted);margin:4px 0 0}
+.err{color:var(--bad);font-size:14px;margin-top:6px;min-height:1em}
+.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--stage);color:var(--ink);border-radius:9px;padding:7px 12px;cursor:pointer}
+.btn.pri{background:var(--if);color:#fff;border-color:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+.player{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.player .cyc{font-family:var(--f-display);font-size:20px;font-weight:700;margin-left:6px}
+.player .cyc small{font-family:var(--f-body);font-size:13px;color:var(--muted);font-weight:400}
+svg{display:block;width:100%;height:auto}
+.st rect.box{fill:var(--stage);stroke:var(--line);stroke-width:1.5}
+.st.on rect.box{stroke:var(--c);stroke-width:3;fill:color-mix(in srgb,var(--c) 10%,var(--panel))}
+.st.stall rect.box{stroke:var(--warn);stroke-dasharray:7 5}
+.st .name{font-family:var(--f-display);font-weight:700;font-size:22px;fill:var(--c)}
+.st .desc{font-size:12px;fill:var(--muted)}
+.st .ins{font-family:var(--f-mono);font-size:14.5px;fill:var(--ink);font-weight:600}
+.st .note{font-size:12px;font-weight:600}
+.latch{fill:var(--chip);stroke:var(--line)}
+.mem rect{fill:var(--stage);stroke:var(--line);stroke-width:1.5}
+.mem.busy rect{stroke:var(--mem);stroke-width:2.5}
+.mem.conf rect{stroke:var(--bad);stroke-width:3;fill:color-mix(in srgb,var(--bad) 12%,var(--panel))}
+.mem text{font-size:13px;fill:var(--ink);font-weight:600}
+.wire{stroke:var(--trace);stroke-width:2;fill:none}
+.wire.on{stroke:var(--mem);stroke-width:3}
+.wire.conf{stroke:var(--bad);stroke-width:3}
+.fwd{stroke:var(--ok);stroke-width:3.5;fill:none}
+.events{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.events li{border-left:4px solid var(--c,var(--line));background:var(--stage);border-radius:6px;padding:6px 10px;font-size:14px}
+.events li.none{color:var(--muted);border-left-color:var(--line)}
+.tbl{overflow-x:auto}
+table{border-collapse:separate;border-spacing:3px;font-family:var(--f-mono);font-size:13px}
+th{font-weight:600;color:var(--muted);text-align:center;min-width:46px}
+th.cur{color:var(--ink);background:var(--sel);border-radius:6px}
+td.lab{white-space:nowrap;padding-right:10px;text-align:left}
+td.lab .pc{color:var(--muted);margin-right:6px}
+td.lab.dead{color:var(--muted);text-decoration:line-through}
+td.c{text-align:center;height:28px;border-radius:6px;min-width:46px}
+td.c.cur{outline:2px solid var(--ink);outline-offset:-1px}
+td.s-IF{background:color-mix(in srgb,var(--if) 22%,var(--panel));color:var(--if);font-weight:600}
+td.s-ID{background:color-mix(in srgb,var(--id) 22%,var(--panel));color:var(--id);font-weight:600}
+td.s-EX{background:color-mix(in srgb,var(--ex) 22%,var(--panel));color:var(--ex);font-weight:600}
+td.s-MEM{background:color-mix(in srgb,var(--mem) 22%,var(--panel));color:var(--mem);font-weight:600}
+td.s-WB{background:color-mix(in srgb,var(--wb) 22%,var(--panel));color:var(--wb);font-weight:600}
+td.bub{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 22%,var(--panel)) 0 5px,var(--panel) 5px 10px);color:var(--warn);font-weight:600}
+td.wait{color:var(--muted)}
+td.kill{color:var(--bad);font-weight:700;font-size:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.stat{background:var(--stage);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-family:var(--f-display);font-size:24px;line-height:1.1}
+.stat span{font-size:12.5px;color:var(--muted)}
+.grid2{display:grid;gap:14px}
+@media (min-width:900px){.grid2{grid-template-columns:1fr 1fr}}
+.regs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:4px;font-family:var(--f-mono);font-size:13px}
+.regs div{background:var(--stage);border-radius:6px;padding:3px 7px;display:flex;justify-content:space-between}
+.regs div.ch{outline:2px solid var(--wb)}
+.regs div span{color:var(--muted)}
+.learn{display:grid;gap:12px}
+@media (min-width:900px){.learn{grid-template-columns:repeat(3,1fr)}}
+.learn article{background:var(--stage);border-radius:12px;padding:12px 14px;border-top:4px solid var(--c)}
+.learn h3{font-family:var(--f-display);margin:0 0 6px;font-size:17px}
+.learn p{margin:0 0 8px;font-size:14px}
+.learn ul{margin:0 0 10px;padding-left:18px;font-size:14px}
+.stages5{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0}
+.stages5 div{background:var(--stage);border-radius:10px;padding:8px 10px;border-left:4px solid var(--c);font-size:14px}
+.stages5 b{font-family:var(--f-display);color:var(--c);margin-right:6px}
+footer{color:var(--muted);font-size:13px;margin-top:20px}
+footer a{color:inherit}
+code{font-family:var(--f-mono);font-size:.92em}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="eyebrow">InsideCPU · Simulador</div>
+  <h1>Segmentación de instrucciones en RISC-V</h1>
+  <p>Mirá cómo avanzan las instrucciones por el cauce de 5 etapas, ciclo a ciclo. Probá los riesgos estructurales, de datos y de control, y cómo se resuelven con memoria Harvard, adelantamiento, reordenamiento y salto en ID.</p>
+</header>
+
+<section class="card">
+  <h2>El cauce de 5 etapas</h2>
+  <div class="stages5">
+    <div style="--c:var(--if)"><b>IF</b>Captar la instrucción de memoria y calcular PC + 4</div>
+    <div style="--c:var(--id)"><b>ID</b>Decodificar la instrucción y leer los registros</div>
+    <div style="--c:var(--ex)"><b>EX</b>Operar en la ALU o calcular una dirección</div>
+    <div style="--c:var(--mem)"><b>MEM</b>Leer (<code>lw</code>) o escribir (<code>sw</code>) un dato en memoria</div>
+    <div style="--c:var(--wb)"><b>WB</b>Escribir el resultado en el registro destino</div>
+  </div>
+</section>
+
+<section class="card cfg">
+  <div>
+    <label class="f" for="ej" style="margin-top:0">Ejemplo</label>
+    <select id="ej"></select>
+    <label class="f" for="src">Programa</label>
+    <textarea id="src" spellcheck="false"></textarea>
+    <p class="hint">Se admiten <code>add sub and or xor slt addi lw sw beq bne nop</code>, etiquetas (<code>fin:</code>) y valores iniciales con <code>.init x4=7, mem[0]=10</code>. Los registros empiezan en 0.</p>
+    <div class="err" id="err" role="alert"></div>
+  </div>
+  <div>
+    <label class="f" style="margin-top:0">Memoria</label>
+    <div class="seg" data-opt="mem"><button data-v="VN">Von Neumann (una)</button><button data-v="H">Harvard (dos)</button></div>
+    <p class="hint">Con una sola memoria, IF y MEM no pueden usarla en el mismo ciclo.</p>
+    <label class="f">Adelantamiento (forwarding)</label>
+    <div class="seg" data-opt="fwd"><button data-v="0">No</button><button data-v="1">Sí</button></div>
+    <p class="hint">Sí: el resultado pasa directo a la ALU de la instrucción siguiente, sin esperar a WB.</p>
+    <label class="f">El salto se resuelve en</label>
+    <div class="seg" data-opt="br"><button data-v="EX">EX</button><button data-v="ID">ID</button></div>
+    <p class="hint">Se predice que el salto no se toma: si se toma, se anulan las instrucciones que ya entraron.</p>
+    <p style="margin:14px 0 0"><button class="btn pri" id="run">Simular</button></p>
+  </div>
+</section>
+
+<section class="card">
+  <div class="player">
+    <button class="btn" id="first" title="Al principio" aria-label="Al principio">⏮</button>
+    <button class="btn" id="prev" title="Ciclo anterior" aria-label="Ciclo anterior">◀</button>
+    <button class="btn pri" id="play" title="Reproducir" aria-label="Reproducir">▶ Reproducir</button>
+    <button class="btn" id="next" title="Ciclo siguiente" aria-label="Ciclo siguiente">▶|</button>
+    <button class="btn" id="last" title="Al final" aria-label="Al final">⏭</button>
+    <span class="cyc" id="cyc">Ciclo 1 <small>de 1</small></span>
+  </div>
+  <svg id="dp" viewBox="0 0 1000 330" role="img" aria-label="Cauce de 5 etapas en el ciclo actual"></svg>
+  <h2 style="margin-top:6px">En este ciclo</h2>
+  <ul class="events" id="ev"></ul>
+</section>
+
+<section class="card">
+  <h2>Diagrama del cauce</h2>
+  <div class="tbl"><table id="tbl"></table></div>
+  <p class="hint">«(ID)»: la instrucción sigue en ID sin avanzar (burbuja). «--»: todavía no pudo ser captada. «✗»: se anula porque el salto se tomó.</p>
+</section>
+
+<section class="card">
+  <h2>Resultado</h2>
+  <div class="stats" id="stats"></div>
+</section>
+
+<section class="grid2">
+  <div class="card"><h2>Registros</h2><div class="regs" id="regs"></div><p class="hint">Valores escritos en WB hasta este ciclo (solo los distintos de 0).</p></div>
+  <div class="card"><h2>Memoria de datos</h2><div class="regs" id="mem"></div><p class="hint">Palabras de 4 bytes, por dirección.</p></div>
+</section>
+
+<section class="card">
+  <h2>Los riesgos y sus soluciones</h2>
+  <div class="learn">
+    <article style="--c:var(--mem)">
+      <h3>Estructural</h3>
+      <p>Dos instrucciones necesitan el mismo recurso en el mismo ciclo. Con una sola memoria, un <code>lw</code> en MEM y la captación en IF chocan.</p>
+      <ul><li><b>Solución:</b> separar la memoria de instrucciones y la de datos (Harvard). En la práctica, dos cachés.</li></ul>
+      <button class="btn" data-go="estructural">Probar el riesgo</button> <button class="btn" data-go="harvard">Ver la solución</button>
+    </article>
+    <article style="--c:var(--id)">
+      <h3>De datos</h3>
+      <p>Una instrucción necesita un dato que otra anterior todavía no terminó de producir.</p>
+      <ul><li><b>Adelantamiento:</b> el resultado pasa de la ALU a la ALU siguiente, sin burbujas.</li><li><b>Carga-uso:</b> si el dato viene de un <code>lw</code>, igual hace falta 1 burbuja.</li><li><b>Reordenar:</b> el compilador pone otra instrucción en el medio.</li></ul>
+      <button class="btn" data-go="datos">Sin adelantamiento</button> <button class="btn" data-go="adelantamiento">Con adelantamiento</button> <button class="btn" data-go="cargauso">Carga-uso</button> <button class="btn" data-go="reordenar">Reordenado</button>
+    </article>
+    <article style="--c:var(--if)">
+      <h3>De control</h3>
+      <p>Mientras se evalúa un salto, el cauce ya captó las instrucciones siguientes. Si el salto se toma, hay que anularlas: son ciclos perdidos.</p>
+      <ul><li><b>Resolver el salto en ID:</b> se anula 1 instrucción en lugar de 2.</li><li><b>Predicción de saltos:</b> el procesador recuerda qué hizo cada salto antes.</li></ul>
+      <button class="btn" data-go="control">Salto en EX</button> <button class="btn" data-go="saltoid">Salto en ID</button> <button class="btn" data-go="bucle">Un bucle</button>
+    </article>
+  </div>
+</section>
+
+<footer>
+  <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX.</p>
+  <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C, y Stallings, <i>Organización y Arquitectura de Computadores</i>, cap. 12.4. Parte de <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
+</footer>
+</div>
+
+<script src="core.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const EJ = {
+  estructural: { t: '1 · Riesgo estructural (Von Neumann)', o: { mem: 'VN', fwd: true, br: 'EX' },
+    src: 'lw  x1, 0(x2)\nadd x3, x4, x5\nsub x6, x7, x8\nor  x9, x10, x11' },
+  harvard: { t: '1 · Solución: memoria Harvard', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: 'lw  x1, 0(x2)\nadd x3, x4, x5\nsub x6, x7, x8\nor  x9, x10, x11' },
+  datos: { t: '2 · Riesgo de datos, sin adelantamiento', o: { mem: 'H', fwd: false, br: 'EX' },
+    src: '.init x2=5, x3=3, x5=1\nadd x1, x2, x3\nsub x4, x1, x5\nand x6, x7, x8' },
+  adelantamiento: { t: '2 · Solución: adelantamiento', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: '.init x2=5, x3=3, x5=1\nadd x1, x2, x3\nsub x4, x1, x5\nand x6, x7, x8' },
+  cargauso: { t: '2 · Riesgo de carga-uso (lw)', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: '.init mem[0]=10, x5=1\nlw  x1, 0(x2)\nsub x4, x1, x5\nand x6, x7, x8' },
+  reordenar: { t: '2 · Solución: reordenar el código', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: '.init mem[0]=10, x5=1\nlw  x1, 0(x2)\nand x6, x7, x8   # va en el medio\nsub x4, x1, x5' },
+  control: { t: '3 · Riesgo de control, salto en EX', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: '.init x4=7, x5=7\nadd  x1, x2, x3\nbeq  x4, x5, fin\naddi x6, x6, 1\naddi x7, x7, 2\nsub  x8, x9, x10\nfin: or x11, x12, x13' },
+  saltoid: { t: '3 · Solución: salto en ID', o: { mem: 'H', fwd: true, br: 'ID' },
+    src: '.init x4=7, x5=7\nadd  x1, x2, x3\nbeq  x4, x5, fin\naddi x6, x6, 1\naddi x7, x7, 2\nsub  x8, x9, x10\nfin: or x11, x12, x13' },
+  desafio: { t: '4 · Desafío final', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: '.init mem[0]=4\nlw  x5, 0(x10)\nadd x6, x5, x11\nsub x7, x6, x12\nor  x8, x13, x14\nand x9, x8, x7' },
+  bucle: { t: 'Un bucle: cada vuelta paga el salto', o: { mem: 'H', fwd: true, br: 'EX' },
+    src: '# suma 10 tres veces\n.init x1=3\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
+};
+const opts = { mem: 'H', fwd: true, br: 'EX' };
+let sim = null, cur = 1, timer = null;
+
+const sel = $('#ej');
+Object.entries(EJ).forEach(([k, e]) => { const o = document.createElement('option'); o.value = k; o.textContent = e.t; sel.appendChild(o); });
+const custom = document.createElement('option'); custom.value = ''; custom.textContent = 'Mi programa'; sel.appendChild(custom);
+
+function syncSeg() {
+  document.querySelectorAll('.seg').forEach(g => {
+    const k = g.dataset.opt;
+    const v = k === 'fwd' ? (opts.fwd ? '1' : '0') : opts[k];
+    g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v ? 'true' : 'false'));
+  });
+}
+document.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = g.dataset.opt; opts[k] = k === 'fwd' ? b.dataset.v === '1' : b.dataset.v;
+  syncSeg(); run();
+}));
+function load(k) {
+  const e = EJ[k]; if (!e) return;
+  sel.value = k; $('#src').value = e.src; Object.assign(opts, e.o); syncSeg(); run();
+  const u = new URL(location); u.searchParams.set('ejemplo', k); history.replaceState(null, '', u);
+}
+sel.addEventListener('change', () => { if (sel.value) load(sel.value); });
+$('#src').addEventListener('input', () => { sel.value = ''; });
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { load(b.dataset.go); $('#ej').scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+
+function run() {
+  stop();
+  $('#err').textContent = '';
+  try {
+    const prog = RVPipe.assemble($('#src').value);
+    sim = RVPipe.simulate(prog, opts);
+    if (sim.truncated) $('#err').textContent = `El programa no terminó en ${sim.opts.maxCycles} ciclos: se muestra hasta ahí.`;
+  } catch (e) { $('#err').textContent = e.message; return; }
+  cur = 1; render();
+}
+$('#run').addEventListener('click', run);
+const go = c => { cur = Math.max(1, Math.min(sim.total, c)); render(); };
+$('#first').onclick = () => { stop(); go(1); };
+$('#prev').onclick = () => { stop(); go(cur - 1); };
+$('#next').onclick = () => { stop(); go(cur + 1); };
+$('#last').onclick = () => { stop(); go(sim.total); };
+function stop() { if (timer) { clearInterval(timer); timer = null; } $('#play').textContent = '▶ Reproducir'; }
+$('#play').onclick = () => {
+  if (timer) return stop();
+  if (cur >= sim.total) cur = 0;
+  $('#play').textContent = '⏸ Pausa';
+  go(cur + 1);
+  timer = setInterval(() => { if (cur >= sim.total) stop(); else go(cur + 1); }, 1100);
+};
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowRight') { stop(); go(cur + 1); }
+  if (e.key === 'ArrowLeft') { stop(); go(cur - 1); }
+});
+
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt !== undefined) e.textContent = txt; return e; };
+const ST = [['IF', 'Captar', '--if'], ['ID', 'Decodificar', '--id'], ['EX', 'Ejecutar', '--ex'], ['MEM', 'Memoria', '--mem'], ['WB', 'Escribir', '--wb']];
+const X0 = 20, W = 164, GAP = 32, Y = 70, H = 116;
+const sx = i => X0 + i * (W + GAP);
+const short = t => t.length > 19 ? t.slice(0, 18) + '…' : t;
+
+function renderDP() {
+  const svg = $('#dp'); svg.textContent = '';
+  const rec = sim.cyc[cur], occ = rec.occ, rows = sim.rows;
+  const defs = el('defs', {});
+  const mk = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+  mk.appendChild(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--ok)' })); defs.appendChild(mk); svg.appendChild(defs);
+  // registros de segmentación
+  ['IF/ID', 'ID/EX', 'EX/MEM', 'MEM/WB'].forEach((n, i) => {
+    const x = sx(i) + W + GAP / 2 - 5;
+    svg.appendChild(el('rect', { x, y: Y - 6, width: 10, height: H + 12, rx: 3, class: 'latch' }));
+  });
+  // memorias
+  const memUse = occ.MEM !== null && occ.MEM !== -1 && RVPipe.isMemOp(rows[occ.MEM].I);
+  const ifUse = occ.IF !== null && occ.IF !== -1;
+  const conf = !!rec.structNow;
+  const MY = 250, MH = 52;
+  if (sim.opts.mem === 'VN') {
+    const g = el('g', { class: 'mem' + (conf ? ' conf' : (memUse || ifUse ? ' busy' : '')) });
+    g.appendChild(el('rect', { x: sx(0), y: MY, width: sx(3) + W - sx(0), height: MH, rx: 10 }));
+    g.appendChild(el('text', { x: (sx(0) + sx(3) + W) / 2, y: MY + 31, 'text-anchor': 'middle' }, conf ? 'Memoria única: la usa MEM, IF tiene que esperar' : 'Memoria única (instrucciones y datos)'));
+    svg.appendChild(g);
+    svg.appendChild(el('path', { d: `M${sx(0) + W / 2},${Y + H} V${MY}`, class: 'wire' + (conf ? ' conf' : ifUse ? ' on' : '') }));
+    svg.appendChild(el('path', { d: `M${sx(3) + W / 2},${Y + H} V${MY}`, class: 'wire' + (memUse ? (conf ? ' conf' : ' on') : '') }));
+  } else {
+    [[0, 'Memoria de instrucciones', ifUse], [3, 'Memoria de datos', memUse]].forEach(([i, t, on]) => {
+      const g = el('g', { class: 'mem' + (on ? ' busy' : '') });
+      g.appendChild(el('rect', { x: sx(i) - 8, y: MY, width: W + 16, height: MH, rx: 10 }));
+      g.appendChild(el('text', { x: sx(i) + W / 2, y: MY + 31, 'text-anchor': 'middle' }, t));
+      svg.appendChild(g);
+      svg.appendChild(el('path', { d: `M${sx(i) + W / 2},${Y + H} V${MY}`, class: 'wire' + (on ? ' on' : '') }));
+    });
+  }
+  // instrucciones anuladas en este ciclo: ocuparían la etapa siguiente a la que tenían
+  const killed = {};
+  (rec.flushNow || []).forEach(x => {
+    if (x === null || x === undefined) return;
+    const prev = (rows[x].cells[cur - 1] || '').replace(/[()]/g, '');
+    const i = ST.findIndex(s => s[0] === prev);
+    if (i >= 0 && i < 4) killed[ST[i + 1][0]] = rows[x].I.text;
+  });
+  // etapas
+  ST.forEach(([k, d, c], i) => {
+    const x = sx(i), v = occ[k];
+    const lab = v !== null && v !== -1 ? rows[v].cells[cur] : null;
+    const stalled = lab && lab.startsWith('(');
+    const g = el('g', { class: 'st' + (v !== null ? ' on' : '') + (stalled ? ' stall' : ''), style: `--c:var(${c})` });
+    g.appendChild(el('rect', { x, y: Y, width: W, height: H, rx: 12, class: 'box' }));
+    g.appendChild(el('text', { x: x + 12, y: Y + 28, class: 'name' }, k));
+    g.appendChild(el('text', { x: x + W - 12, y: Y + 27, class: 'desc', 'text-anchor': 'end' }, d));
+    if (v === -1) {
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 72, class: 'ins', 'text-anchor': 'middle', fill: 'var(--warn)', style: 'fill:var(--warn)' }, 'burbuja'));
+    } else if (v !== null) {
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 70, class: 'ins', 'text-anchor': 'middle' }, short(rows[v].I.text)));
+      if (stalled) g.appendChild(el('text', { x: x + W / 2, y: Y + 98, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--warn)' }, 'detenida'));
+    } else if (killed[k]) {
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 66, class: 'ins', 'text-anchor': 'middle', style: 'fill:var(--muted);text-decoration:line-through' }, short(killed[k])));
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--bad)' }, '✗ anulada'));
+    } else {
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 72, class: 'desc', 'text-anchor': 'middle' }, '—'));
+    }
+    if (k === 'IF' && conf) g.appendChild(el('text', { x: x + W / 2, y: Y + 98, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--bad)' }, 'no puede captar'));
+    svg.appendChild(g);
+  });
+  // adelantamiento: la instrucción en EX recibe el dato de MEM o WB
+  const ex = occ.EX;
+  if (ex !== null && ex !== -1 && rows[ex].fwdFrom && rows[ex].cells[cur] === 'EX') {
+    rows[ex].fwdFrom.forEach((f, j) => {
+      const pi = occ.MEM === f.P ? 3 : occ.WB === f.P ? 4 : -1;
+      if (pi < 0) return;
+      const x1 = sx(pi) + W / 2 + (j ? 18 : 0), x2 = sx(2) + W / 2 + (j ? 18 : 0), top = 22 + j * 22;
+      svg.appendChild(el('path', { d: `M${x1},${Y} V${top} H${x2} V${Y - 4}`, class: 'fwd', 'marker-end': 'url(#ah)' }));
+      svg.appendChild(el('text', { x: (x1 + x2) / 2, y: top - 6, 'text-anchor': 'middle', style: 'fill:var(--ok);font-weight:700;font-size:13px' }, `adelantamiento x${f.reg}`));
+    });
+  }
+}
+
+const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb' };
+function renderEvents() {
+  const ul = $('#ev'); ul.textContent = '';
+  const list = sim.cyc[cur].events;
+  const flushed = (sim.cyc[cur].flushNow || []).length;
+  if (!list.length) {
+    const li = document.createElement('li'); li.className = 'none';
+    li.textContent = cur === 1 ? 'Se capta la primera instrucción.' : 'Sin riesgos: cada instrucción avanza una etapa.';
+    ul.appendChild(li); return;
+  }
+  list.forEach(e => {
+    const li = document.createElement('li'); li.style.setProperty('--c', `var(${KC[e.t]})`);
+    li.textContent = e.t === 'wb' ? 'WB: ' + e.txt : e.txt; ul.appendChild(li);
+  });
+}
+
+function renderTable() {
+  const t = $('#tbl'); t.textContent = '';
+  const N = sim.total;
+  const hr = document.createElement('tr');
+  hr.appendChild(Object.assign(document.createElement('th'), { textContent: 'Instrucción', style: 'text-align:left' }));
+  for (let c = 1; c <= N; c++) { const th = document.createElement('th'); th.textContent = c; if (c === cur) th.className = 'cur'; hr.appendChild(th); }
+  t.appendChild(hr);
+  sim.rows.forEach(r => {
+    const first = Math.min(...Object.keys(r.cells).map(Number));
+    if (first > cur) return;
+    const tr = document.createElement('tr');
+    const lab = document.createElement('td'); lab.className = 'lab' + (r.fate === 'flushed' && r.flushAt <= cur ? ' dead' : '');
+    lab.innerHTML = `<span class="pc">${r.I.pc.toString(16).toUpperCase().padStart(2, '0')}</span>`;
+    lab.appendChild(document.createTextNode(RVPipe.name(r.I) + (r.fate === 'flushed' && r.flushAt <= cur ? ' (anulada)' : '')));
+    tr.appendChild(lab);
+    for (let c = 1; c <= N; c++) {
+      const td = document.createElement('td'); td.className = 'c';
+      const v = c <= cur ? r.cells[c] : undefined;
+      if (v) {
+        td.textContent = v;
+        if (v === '--') td.classList.add('wait');
+        else if (v === '✗') td.classList.add('kill');
+        else if (v.startsWith('(')) td.classList.add('bub');
+        else td.classList.add('s-' + v);
+      }
+      if (c === cur) td.classList.add('cur');
+      tr.appendChild(td);
+    }
+    t.appendChild(tr);
+  });
+}
+
+function renderStats() {
+  const s = sim.stats, N = sim.total;
+  const items = [
+    [N, 'ciclos en total'],
+    [s.retired, 'instrucciones terminadas'],
+    [s.retired + 4, 'ciclos sin ningún riesgo (instrucciones + 4)'],
+    [s.bubblesData, 'burbujas por riesgo de datos'],
+    [s.struct, 'ciclos perdidos por riesgo estructural'],
+    [s.flushed, 'instrucciones anuladas por saltos'],
+    [s.fwd, 'adelantamientos'],
+    [(N / Math.max(1, s.retired)).toFixed(2), 'ciclos por instrucción (CPI)'],
+  ];
+  $('#stats').innerHTML = items.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
+}
+function renderRegs() {
+  const r = sim.cyc[cur].regs, p = cur > 1 ? sim.cyc[cur - 1].regs : null;
+  const parts = [];
+  r.forEach((v, i) => { if (i && v !== 0) parts.push(`<div class="${p && p[i] !== v ? 'ch' : ''}"><span>x${i}</span>${v}</div>`); });
+  $('#regs').innerHTML = parts.join('') || '<div><span>todos en</span>0</div>';
+  const m = sim.cyc[cur].mem, pm = cur > 1 ? sim.cyc[cur - 1].mem : null;
+  $('#mem').innerHTML = Object.keys(m).map(Number).sort((a, b) => a - b).slice(0, 16)
+    .map(a => `<div class="${pm && pm[a] !== m[a] ? 'ch' : ''}"><span>[${a}]</span>${m[a]}</div>`).join('');
+}
+function render() {
+  $('#cyc').innerHTML = `Ciclo ${cur} <small>de ${sim.total}</small>`;
+  $('#prev').disabled = $('#first').disabled = cur <= 1;
+  $('#next').disabled = $('#last').disabled = cur >= sim.total;
+  renderDP(); renderEvents(); renderTable(); renderStats(); renderRegs();
+}
+
+const q = new URLSearchParams(location.search).get('ejemplo');
+load(EJ[q] ? q : 'estructural');
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+# Segmentación de instrucciones en RISC-V
+
+Simulador del cauce de 5 etapas de RISC-V para aprender cómo funciona la segmentación de instrucciones, qué riesgos aparecen y cómo se resuelven. Es parte de [InsideCPU](https://insidecpu.github.io/).
+
+## El cauce
+
+| Etapa | Qué hace |
+|---|---|
+| IF | Captar la instrucción de memoria y calcular PC + 4 |
+| ID | Decodificar la instrucción y leer los registros |
+| EX | Operar en la ALU o calcular una dirección |
+| MEM | Leer (`lw`) o escribir (`sw`) un dato en memoria |
+| WB | Escribir el resultado en el registro destino |
+
+## Qué se puede hacer
+
+- Avanzar ciclo a ciclo (o con las flechas del teclado) y ver qué instrucción hay en cada etapa.
+- Ver el diagrama del cauce con la misma notación de los prácticos: `(ID)` para una burbuja, `--` para una instrucción que todavía no pudo ser captada y `✗` para una instrucción anulada.
+- Leer en cada ciclo qué riesgo aparece y por qué.
+- Cambiar tres opciones y comparar:
+  - **Memoria:** Von Neumann (una sola) o Harvard (instrucciones y datos por separado).
+  - **Adelantamiento:** sí o no.
+  - **El salto se resuelve en:** EX o ID.
+- Escribir tu propio programa.
+
+## Ejemplos
+
+Cada ejemplo se puede abrir directo con `?ejemplo=`:
+
+| Enlace | Qué muestra |
+|---|---|
+| `?ejemplo=estructural` | Riesgo estructural: `lw` en MEM y la captación en IF chocan en la memoria única |
+| `?ejemplo=harvard` | Solución: memoria Harvard |
+| `?ejemplo=datos` | Riesgo de datos sin adelantamiento: 2 burbujas |
+| `?ejemplo=adelantamiento` | Solución: adelantamiento, sin burbujas |
+| `?ejemplo=cargauso` | Riesgo de carga-uso: con adelantamiento igual hace falta 1 burbuja |
+| `?ejemplo=reordenar` | Solución: reordenar el código |
+| `?ejemplo=control` | Riesgo de control: el salto se resuelve en EX y se anulan 2 instrucciones |
+| `?ejemplo=saltoid` | Solución: resolver el salto en ID, se anula 1 |
+| `?ejemplo=desafio` | Carga-uso y adelantamientos en el mismo programa |
+| `?ejemplo=bucle` | Un bucle: cada vuelta paga el salto |
+
+## Programas
+
+Instrucciones: `add sub and or xor slt addi lw sw beq bne nop`, con registros `x0` a `x31`.
+
+```
+.init x4=7, x5=7, mem[0]=10   # valores iniciales (los demás empiezan en 0)
+      lw   x1, 0(x2)
+      beq  x4, x5, fin
+      addi x6, x6, 1
+fin:  or   x11, x12, x13
+```
+
+## Supuestos
+
+- Cada etapa dura 1 ciclo de reloj y se capta como máximo una instrucción por ciclo, en orden.
+- El banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID).
+- Dos instrucciones no pueden estar en la misma etapa en el mismo ciclo. Si una se detiene, las que vienen detrás también.
+- Se predice que los saltos no se toman.
+- Para simplificar, `sw` necesita sus dos registros al llegar a EX.
+
+## Bibliografía
+
+- John L. Hennessy y David A. Patterson. *Computer Architecture: A Quantitative Approach*, 5.ª ed. Apéndice C: «Pipelining: Basic and Intermediate Concepts».
+- William Stallings. *Organización y Arquitectura de Computadores*, 7.ª ed. Capítulo 12.4: «Segmentación de instrucciones».
+
+## Archivos
+
+- `index.html`: la interfaz.
+- `core.js`: el ensamblador y la simulación ciclo a ciclo.
+- `test.js`: compara el simulador con las respuestas de los ejercicios (`node test.js`).
