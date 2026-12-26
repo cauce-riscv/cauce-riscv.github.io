@@ -585,6 +585,10 @@ function renderDP() {
     const i = ST.findIndex(s => s[0] === prev);
     if (i >= 0 && i < 4) killed[ST[i + 1][0]] = rows[x].I.text;
   });
+  // riesgo de datos: stl = se detecta en ESTE ciclo (la de ID no puede avanzar); fid = el dato llega a ID por adelantamiento
+  const stl = rec.stall && occ.ID === rec.stall.r ? rec.stall : null;
+  const fid = rec.fwdID || [];
+  const regsTxt = ws => [...new Set(ws.map(w => 'x' + w.reg))].join(', ');
   // etapas
   ST.forEach(([k, d, c], i) => {
     const x = sx(i), v = occ[k];
@@ -599,7 +603,11 @@ function renderDP() {
     } else if (v !== null) {
       const moved = stepped && i > 0 && stepped[ST[i - 1][0]] === v && !stalled;
       g.appendChild(el('text', { x: x + W / 2, y: Y + 66, class: 'ins' + (moved ? ' slide' : ''), 'text-anchor': 'middle' }, short(rows[v].I.text)));
-      if (stalled) g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--warn)' }, 'detenida'));
+      const note = (t, col) => g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'note', 'text-anchor': 'middle', style: `fill:var(${col})` }, t));
+      const sn = rec.stallNow && rec.stallNow.r === v ? rec.stallNow : null;
+      if (k === 'ID' && fid.length) note(`recibe ${regsTxt(fid)} adelantado`, '--ok');
+      else if (k === 'ID' && stl) note(`necesita ${regsTxt(stl.waits)}: no llega`, '--warn');
+      else if (stalled) note(k === 'ID' && sn ? `detenida: espera ${regsTxt(sn.waits)}` : 'detenida', '--warn');
       else if (!(k === 'IF' && conf)) {
         const vt = valOf(k, v);
         if (vt) g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'val' + (k === 'EX' || k === 'WB' || (k === 'MEM' && RVPipe.isMemOp(rows[v].I)) ? ' k' : ''), 'text-anchor': 'middle' }, vt.length > 23 ? vt.slice(0, 22) + '…' : vt));
@@ -613,17 +621,29 @@ function renderDP() {
     if (k === 'IF' && conf) g.appendChild(el('text', { x: x + W / 2, y: Y + 98, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--bad)' }, 'no puede captar'));
     svg.appendChild(g);
   });
-  // riesgo de datos: la instrucción detenida en ID espera el dato de una anterior
-  const stl = rec.stallNow;
-  if (stl && occ.ID === stl.r) {
+  // riesgo de datos detectado en este ciclo: el dato no llega a tiempo a ID
+  if (stl) {
+    const toID = RVPipe.isBranch(rows[stl.r].I) && sim.opts.br === 'ID';
     stl.waits.forEach((w, j) => {
       const pi = ['EX', 'MEM', 'WB'].findIndex(k => occ[k] === w.P);
       if (pi < 0) return;
       const x1 = sx(pi + 2) + W / 2 - 30 - j * 16, x2 = sx(1) + W / 2 - j * 16, top = 34 + j * 18;
+      const why = !sim.opts.fwd ? `sin adelantamiento, x${w.reg} se lee recién cuando lo escriba WB`
+        : w.load ? `x${w.reg} sale de memoria recién al final de MEM: no llega a tiempo`
+        : toID ? `x${w.reg} se calcula en EX en este ciclo: no llega a ID a tiempo`
+        : `x${w.reg} todavía no está listo`;
       svg.appendChild(el('path', { d: `M${x1},${Y} V${top} H${x2} V${Y - 4}`, class: 'dep' }));
-      svg.appendChild(el('text', { x: (x1 + x2) / 2, y: top - 6, 'text-anchor': 'middle', style: 'fill:var(--warn);font-weight:700;font-size:13px' }, `ID espera x${w.reg} de ${short(rows[w.P].I.text)}`));
+      svg.appendChild(el('text', { x: (x1 + x2) / 2, y: top - 6, 'text-anchor': 'middle', style: 'fill:var(--warn);font-weight:700;font-size:13px' }, why));
     });
   }
+  // adelantamiento a ID (salto resuelto en ID): el dato ya guardado en EX/MEM llega al comparador
+  fid.forEach((f, j) => {
+    const pi = occ.MEM === f.P ? 3 : occ.WB === f.P ? 4 : -1;
+    if (pi < 0) return;
+    const x1 = sx(pi) + W / 2 + (j ? 18 : 0), x2 = sx(1) + W / 2 + 20 + (j ? 18 : 0), top = 22 + j * 22;
+    svg.appendChild(el('path', { d: `M${x1},${Y} V${top} H${x2} V${Y - 4}`, class: 'fwd', 'marker-end': 'url(#ah)' }));
+    svg.appendChild(el('text', { x: (x1 + x2) / 2, y: top - 6, 'text-anchor': 'middle', style: 'fill:var(--ok);font-weight:700;font-size:13px' }, `adelantamiento x${f.reg} → ID (desde EX/MEM)`));
+  });
   // adelantamiento: la instrucción en EX recibe el dato de MEM o WB
   const ex = occ.EX;
   if (ex !== null && ex !== -1 && rows[ex].fwdFrom && rows[ex].cells[cur] === 'EX') {

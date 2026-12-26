@@ -30,7 +30,7 @@ Enlace: https://cauce-riscv.github.io/
 - Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX&pred=NT`).
 - **🎯 Modo práctica:** antes de cada ciclo, el simulador pregunta qué va a pasar (nada, riesgo estructural, riesgo de datos, adelantamiento o salto tomado) y cuenta los aciertos.
 - **Comparar las soluciones:** una tabla corre el mismo programa con las 8 combinaciones de opciones y muestra ciclos, CPI, burbujas e instrucciones anuladas; la mejor queda en verde y «Usar» la abre ciclo a ciclo.
-- Ver en el dibujo del cauce los registros de segmentación (IF/ID, ID/EX, EX/MEM, MEM/WB), la flecha de **adelantamiento** y, cuando hay una burbuja, una flecha punteada que muestra qué dato espera la instrucción detenida en ID.
+- Ver en el dibujo del cauce los registros de segmentación (IF/ID, ID/EX, EX/MEM, MEM/WB), la flecha de **adelantamiento** y, en el ciclo en que se detecta un riesgo de datos, una flecha punteada naranja que explica por qué el dato no llega a tiempo a ID. Si el salto se resuelve en ID, una flecha verde muestra el dato que llega desde EX/MEM al comparador del salto.
 - Tocar un ciclo del diagrama para ir directo a él. Al pasar el mouse por una burbuja, dice qué dato espera.
 - Elegir tema claro u oscuro (el claro se ve mejor en el proyector).
 

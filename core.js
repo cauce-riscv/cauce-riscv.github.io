@@ -191,7 +191,7 @@
     while (c <= o.maxCycles) {
       const ev = [];
       const tr = [];
-      const rec = { occ: Object.assign({}, s), events: ev, tr, fwd: [], struct: false, flushed: [], stall: null, btb: Object.assign({}, btb) };
+      const rec = { occ: Object.assign({}, s), events: ev, tr, fwd: [], struct: false, flushed: [], stall: null, fwdID: [], btb: Object.assign({}, btb) };
       // celdas
       STAGES.forEach(st => {
         const x = s[st];
@@ -228,7 +228,12 @@
       } else if (id === null || hz.ok) {
         n.EX = id;
         if (id !== null) {
+          const toID = isBranch(rows[id].I) && o.br === 'ID';
           if (hz.fwds.length && o.fwd) hz.fwds.forEach(f => {
+            if (toID) { // el salto compara en ID: el dato llega desde EX/MEM en este mismo ciclo
+              ev.push({ t: 'fwd', txt: `Adelantamiento a ID: x${f.reg} pasa de ${rows[f.P].I.text} (ya guardado en EX/MEM) al comparador del salto ${rows[id].I.text}` });
+              stats.fwd++; rec.fwdID.push({ reg: f.reg, P: f.P }); return;
+            }
             tr.push({ t: 'fwd', txt: `Adelantamiento: x${f.reg} pasa de ${rows[f.P].I.text} a la ALU de ${rows[id].I.text}, sin esperar a WB` });
             stats.fwd++;
             rows[id].fwdFrom = rows[id].fwdFrom || []; rows[id].fwdFrom.push({ reg: f.reg, P: f.P });
@@ -291,7 +296,7 @@
     const keep = rows.map(r => Object.values(r.cells).some(v => v !== '--'));
     const remap = {}; const outRows = [];
     rows.forEach((r, i) => { if (keep[i]) { remap[i] = outRows.length; outRows.push(r); } });
-    cyc.forEach(rec => { if (!rec) return; STAGES.forEach(st => { const x = rec.occ[st]; if (x !== null && x !== BUB) rec.occ[st] = remap[x] ?? null; }); rec.flushed = rec.flushed.map(x => remap[x]); if (rec.stall) { rec.stall.r = remap[rec.stall.r]; rec.stall.waits = rec.stall.waits.map(w => Object.assign({}, w, { P: remap[w.P] })); } });
+    cyc.forEach(rec => { if (!rec) return; STAGES.forEach(st => { const x = rec.occ[st]; if (x !== null && x !== BUB) rec.occ[st] = remap[x] ?? null; }); rec.flushed = rec.flushed.map(x => remap[x]); rec.fwdID = rec.fwdID.map(f => Object.assign({}, f, { P: remap[f.P] })); if (rec.stall) { rec.stall.r = remap[rec.stall.r]; rec.stall.waits = rec.stall.waits.map(w => Object.assign({}, w, { P: remap[w.P] })); } });
     outRows.forEach(r => { if (r.fwdFrom) r.fwdFrom.forEach(f => { f.P = remap[f.P]; }); });
     const total = cyc.length - 1;
     const ideal = stats.retired + 4;
