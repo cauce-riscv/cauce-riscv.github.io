@@ -311,8 +311,8 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     <article style="--c:var(--if)">
       <h3>De control</h3>
       <p>Mientras se evalúa un salto, el cauce ya captó las instrucciones siguientes. Si el salto se toma, hay que anularlas: son ciclos perdidos.</p>
-      <ul><li><b>Resolver el salto en ID:</b> se anula 1 instrucción en lugar de 2.</li><li><b>Predicción de saltos (BTB):</b> el procesador recuerda qué hizo cada salto antes y, si se tomó, capta el destino sin esperar.</li></ul>
-      <button class="btn" data-go="control">Salto en EX</button> <button class="btn" data-go="saltoid">Salto en ID</button> <button class="btn" data-go="bucle">Un bucle</button> <button class="btn" data-go="prediccion">Con predicción</button>
+      <ul><li><b>Resolver el salto en ID:</b> se anula 1 instrucción en lugar de 2. Pero el salto necesita sus registros un ciclo antes: si los calcula la instrucción anterior, hay una burbuja. Reordenar el bucle lo evita.</li><li><b>Predicción de saltos (BTB):</b> el procesador recuerda qué hizo cada salto antes y, si se tomó, capta el destino sin esperar.</li></ul>
+      <button class="btn" data-go="control">Salto en EX</button> <button class="btn" data-go="saltoid">Salto en ID</button> <button class="btn" data-go="bucle">Un bucle</button> <button class="btn" data-go="bucleord">Bucle reordenado</button> <button class="btn" data-go="prediccion">Con predicción</button>
     </article>
   </div>
 </section>
@@ -348,6 +348,8 @@ const EJ = {
     src: '.init mem[0]=4\nlw  x5, 0(x10)\nadd x6, x5, x11\nsub x7, x6, x12\nor  x8, x13, x14\nand x9, x8, x7' },
   bucle: { t: 'Un bucle: cada vuelta paga el salto', o: { mem: 'H', fwd: true, br: 'EX' },
     src: '# suma 10 tres veces\n.init x1=3\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
+  bucleord: { t: '3 · Solución: bucle reordenado, el salto en ID gana', o: { mem: 'H', fwd: true, br: 'ID' },
+    src: '# suma 10 tres veces, con x1 calculado antes\n.init x1=3\nvuelta: addi x1, x1, -1   # sube: ahora hay una instrucción\n        addi x2, x2, 10   # entre el cálculo de x1 y el salto\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
   prediccion: { t: '3 · Solución: predicción de saltos (BTB)', o: { mem: 'H', fwd: true, br: 'EX', pred: 'BTB' },
     src: '# suma 10 cinco veces\n.init x1=5\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
 };

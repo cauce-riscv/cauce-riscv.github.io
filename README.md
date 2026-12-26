@@ -49,7 +49,8 @@ Cada ejemplo se puede abrir directo con `?ejemplo=`, por ejemplo https://cauce-r
 | `?ejemplo=control` | Riesgo de control: el salto se resuelve en EX y se anulan 2 instrucciones |
 | `?ejemplo=saltoid` | Solución: resolver el salto en ID, se anula 1 |
 | `?ejemplo=desafio` | Carga-uso y adelantamientos en el mismo programa |
-| `?ejemplo=bucle` | Un bucle: cada vuelta paga el salto |
+| `?ejemplo=bucle` | Un bucle: cada vuelta paga el salto. Con el salto en ID tarda más (19 ciclos contra 18): `bne` necesita x1 en ID y `addi x1` recién lo calcula, así que hay 1 burbuja por vuelta |
+| `?ejemplo=bucleord` | Solución: el mismo bucle reordenado, con `addi x1` al principio. Con el salto en ID tarda 16 ciclos, sin burbujas |
 | `?ejemplo=prediccion` | Solución: un BTB de 1 bit en un bucle de 5 vueltas; solo falla en la primera y en la última |
 
 ## Programas
