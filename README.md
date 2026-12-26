@@ -1,6 +1,8 @@
 # Segmentación de instrucciones en RISC-V
 
-Simulador del cauce de 5 etapas de RISC-V para aprender cómo funciona la segmentación de instrucciones, qué riesgos aparecen y cómo se resuelven. Es parte de [InsideCPU](https://insidecpu.github.io/).
+Simulador del cauce de 5 etapas de RISC-V para aprender cómo funciona la segmentación de instrucciones, qué riesgos aparecen y cómo se resuelven.
+
+Enlace: https://cauce-riscv.github.io/
 
 ## El cauce
 
@@ -25,7 +27,7 @@ Simulador del cauce de 5 etapas de RISC-V para aprender cómo funciona la segmen
 
 ## Ejemplos
 
-Cada ejemplo se puede abrir directo con `?ejemplo=`:
+Cada ejemplo se puede abrir directo con `?ejemplo=`, por ejemplo https://cauce-riscv.github.io/?ejemplo=cargauso:
 
 | Enlace | Qué muestra |
 |---|---|

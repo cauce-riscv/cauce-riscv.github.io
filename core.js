@@ -1,4 +1,4 @@
-/* Simulador de segmentación RISC-V (cauce de 5 etapas) · InsideCPU
+/* Simulador de segmentación RISC-V (cauce de 5 etapas)
    Motor: ensamblador mínimo + simulación ciclo a ciclo.
    Convenciones del Práctico 5:
    - Cada etapa dura 1 ciclo; se capta como máximo 1 instrucción por ciclo, en orden.

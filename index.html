@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Segmentación de instrucciones · RISC-V · InsideCPU</title>
+<title>Segmentación de instrucciones · RISC-V</title>
 <meta name="description" content="Simulador del cauce de 5 etapas de RISC-V: riesgos estructurales, de datos y de control, y cómo se resuelven.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -113,7 +113,7 @@ code{font-family:var(--f-mono);font-size:.92em}
 <body>
 <div class="wrap">
 <header>
-  <div class="eyebrow">InsideCPU · Simulador</div>
+  <div class="eyebrow">Simulador · cauce de 5 etapas</div>
   <h1>Segmentación de instrucciones en RISC-V</h1>
   <p>Mirá cómo avanzan las instrucciones por el cauce de 5 etapas, ciclo a ciclo. Probá los riesgos estructurales, de datos y de control, y cómo se resuelven con memoria Harvard, adelantamiento, reordenamiento y salto en ID.</p>
 </header>
@@ -208,7 +208,7 @@ code{font-family:var(--f-mono);font-size:.92em}
 
 <footer>
   <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX.</p>
-  <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C, y Stallings, <i>Organización y Arquitectura de Computadores</i>, cap. 12.4. Parte de <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
+  <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C, y Stallings, <i>Organización y Arquitectura de Computadores</i>, cap. 12.4. Otro simulador, del ciclo de instrucción: <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
 </footer>
 </div>
 
