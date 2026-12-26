@@ -5,7 +5,7 @@
    - El banco de registros se escribe en la 1.ª mitad del ciclo (WB) y se lee en la 2.ª (ID).
    - Dos instrucciones no pueden estar en la misma etapa; si una se detiene, las de atrás también.
    - Burbuja: "(ID)" = sigue en ID sin avanzar. "--" = todavía no pudo ser captada.
-   - Saltos: se predice "no tomado"; se resuelven al final de EX (o en ID, si se elige). */
+   - Saltos: se predice "no tomado" (o se usa un BTB de 1 bit); se resuelven al final de EX (o en ID). */
 (function (root) {
   'use strict';
   const STAGES = ['IF', 'ID', 'EX', 'MEM', 'WB'];
@@ -93,9 +93,10 @@
   const isBranch = I => !!BR[I.op];
   const name = I => (I.label ? I.label + ': ' : '') + I.text;
 
-  // opts: {mem:'VN'|'H', fwd:bool, br:'EX'|'ID', maxCycles}
+  // opts: {mem:'VN'|'H', fwd:bool, br:'EX'|'ID', pred:'NT'|'BTB', maxCycles}
   function simulate(prog, opts) {
-    const o = Object.assign({ mem: 'H', fwd: false, br: 'EX', maxCycles: 120 }, opts);
+    const o = Object.assign({ mem: 'H', fwd: false, br: 'EX', pred: 'NT', maxCycles: 120 }, opts);
+    const btb = {}; // BTB de 1 bit: pc del salto -> se tomó la última vez
     const R = new Array(32).fill(0), M = {};
     Object.entries(prog.init).forEach(([k, v]) => { R[k] = v | 0; });
     for (let a = 0; a < 64; a += 4) M[a] = 0;
@@ -106,7 +107,7 @@
     let pc = 0, pendingRow = null;
     const BUB = -1;
     let s = { IF: null, ID: null, EX: null, MEM: null, WB: null };
-    const stats = { bubblesData: 0, struct: 0, flushed: 0, retired: 0, fwd: 0 };
+    const stats = { bubblesData: 0, struct: 0, flushed: 0, retired: 0, fwd: 0, branches: 0, mispred: 0, bpHit: 0 };
 
     const fetch = () => {
       const k = pc / 4;
@@ -114,7 +115,10 @@
       let r = pendingRow;
       if (r === null || rows[r].I !== prog.ins[k]) r = newRow(prog.ins[k]);
       pendingRow = null;
+      const I = prog.ins[k];
       pc += 4;
+      rows[r].predT = false;
+      if (o.pred === 'BTB' && isBranch(I) && btb[I.pc]) { rows[r].predT = true; pc = I.target; }
       return r;
     };
     const newRow = I => { rows.push({ I, cells: {}, fate: 'ok', vals: {} }); return rows.length - 1; };
@@ -124,6 +128,7 @@
       const row = rows[r], I = row.I;
       const a = R[I.rs1] | 0, b = R[I.rs2] | 0;
       let v;
+      row.a = a; row.b = b;
       switch (I.op) {
         case 'add': v = a + b; break; case 'sub': v = a - b; break;
         case 'and': v = a & b; break; case 'or': v = a | b; break; case 'xor': v = a ^ b; break;
@@ -156,6 +161,29 @@
       return out;
     }
 
+    const nextTxt = I => { const k = I.pc / 4 + 1; return k < prog.ins.length ? prog.ins[k].text : 'el final del programa'; };
+    // resolución de un salto: devuelve {flushed, redirect} y deja el aviso en tr
+    function resolve(r, where, younger, tr) {
+      const I = rows[r].I, tk = !!rows[r].taken, pT = !!rows[r].predT;
+      stats.branches++;
+      if (o.pred === 'BTB') btb[I.pc] = tk;
+      if (tk === pT) {
+        if (tk) { stats.bpHit++; tr.push({ t: 'bp', txt: `${I.text} se resolvió en ${where}: el salto se toma y el BTB lo había predicho. Ya se estaba captando «${I.labelT}»: no se pierde ningún ciclo` }); }
+        else if (o.pred === 'BTB') tr.push({ t: 'bp', txt: `${I.text} se resolvió en ${where}: el salto no se toma, como se predijo. Se sigue sin perder ciclos` });
+        return { flushed: [], redirect: null };
+      }
+      stats.mispred++;
+      const flushed = younger.filter(live);
+      const list = flushed.map(x => rows[x].I.text).join(' y ');
+      const anula = flushed.length ? (flushed.length > 1 ? 'Se anulan ' : 'Se anula ') + list + (flushed.length > 1 ? ', que ya habían entrado al cauce' : ', que ya había entrado al cauce') : 'No hay nada que anular';
+      let txt;
+      if (tk && o.pred === 'NT') txt = `${I.text} se resolvió en ${where}: el salto se toma. ${anula}, y se capta el destino «${I.labelT}»`;
+      else if (tk) txt = `${I.text} se resolvió en ${where}: el salto se toma, pero el BTB predijo que no. ${anula}, y se capta el destino «${I.labelT}»`;
+      else txt = `${I.text} se resolvió en ${where}: el salto no se toma, pero el BTB predijo que sí. ${anula}, y se sigue con ${nextTxt(I)}`;
+      tr.push({ t: 'ctl', txt });
+      return { flushed, redirect: tk ? I.target : I.pc + 4 };
+    }
+
     let c = 1;
     // ciclo 1: captar la primera
     s.IF = fetch();
@@ -163,7 +191,7 @@
     while (c <= o.maxCycles) {
       const ev = [];
       const tr = [];
-      const rec = { occ: Object.assign({}, s), events: ev, tr, fwd: [], struct: false, flushed: [], stall: null };
+      const rec = { occ: Object.assign({}, s), events: ev, tr, fwd: [], struct: false, flushed: [], stall: null, btb: Object.assign({}, btb) };
       // celdas
       STAGES.forEach(st => {
         const x = s[st];
@@ -188,15 +216,15 @@
       n.WB = live(s.MEM) ? s.MEM : null;
       n.MEM = live(s.EX) ? s.EX : null;
       const ex = live(s.EX) ? s.EX : null;
-      const flushEX = ex !== null && isBranch(rows[ex].I) && o.br === 'EX' && rows[ex].taken;
+      const resEX = ex !== null && isBranch(rows[ex].I) && o.br === 'EX' ? resolve(ex, 'EX', [s.ID, s.IF], tr) : null;
+      const flushEX = !!(resEX && resEX.redirect !== null);
       const id = live(s.ID) ? s.ID : null;
       const hz = id !== null ? hazard(id) : { ok: true, waits: [], fwds: [] };
       let fetchAllowed = false, redirect = null, flushed = [];
       if (flushEX) {
-        flushed = [s.ID, s.IF].filter(live);
-        redirect = rows[ex].I.target;
+        flushed = resEX.flushed;
+        redirect = resEX.redirect;
         n.EX = null; n.ID = null; n.IF = null; fetchAllowed = true;
-        tr.push({ t: 'ctl', txt: `${rows[ex].I.text} se resolvió en EX: el salto se toma. ${flushed.length ? 'Se anula' + (flushed.length > 1 ? 'n ' : ' ') + flushed.map(x => rows[x].I.text).join(' y ') + ', que ya habían entrado al cauce' : 'No hay nada que anular'}, y se capta el destino «${rows[ex].I.labelT}»` });
       } else if (id === null || hz.ok) {
         n.EX = id;
         if (id !== null) {
@@ -206,12 +234,9 @@
             rows[id].fwdFrom = rows[id].fwdFrom || []; rows[id].fwdFrom.push({ reg: f.reg, P: f.P });
           });
           if (isBranch(rows[id].I) && o.br === 'ID') {
-            const tk = branchTaken(id);
-            rows[id].taken = tk;
-            if (tk) {
-              flushed = [s.IF].filter(live); redirect = rows[id].I.target;
-              tr.push({ t: 'ctl', txt: `${rows[id].I.text} se resolvió en ID: el salto se toma. ${flushed.length ? 'Se anula ' + rows[flushed[0]].I.text + ', que ya había entrado al cauce' : 'No hay nada que anular'}, y se capta el destino «${rows[id].I.labelT}»` });
-            }
+            rows[id].taken = branchTaken(id);
+            const rs = resolve(id, 'ID', [s.IF], tr);
+            flushed = rs.flushed; redirect = rs.redirect;
           }
         }
         if (redirect !== null) { n.ID = null; n.IF = null; }

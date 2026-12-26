@@ -18,12 +18,18 @@
   --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
 }
-@media (prefers-color-scheme:dark){:root{
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
   --bg:#0E1420; --panel:#162030; --chip:#121A28; --stage:#0B111B;
   --ink:#E6EAF2; --muted:#98A2B6; --line:#2C384D; --trace:#3F4D66;
   --if:#7398FF; --id:#B392FF; --ex:#3CCBA2; --mem:#E08A55; --wb:#38BDF8;
   --warn:#EDB23E; --bad:#F07A63; --ok:#3CCBA2; --sel:#1A2744;
 }}
+:root[data-theme=dark]{
+  --bg:#0E1420; --panel:#162030; --chip:#121A28; --stage:#0B111B;
+  --ink:#E6EAF2; --muted:#98A2B6; --line:#2C384D; --trace:#3F4D66;
+  --if:#7398FF; --id:#B392FF; --ex:#3CCBA2; --mem:#E08A55; --wb:#38BDF8;
+  --warn:#EDB23E; --bad:#F07A63; --ok:#3CCBA2; --sel:#1A2744;
+}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5}
 .wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
@@ -133,16 +139,59 @@ table.cmp td:last-child{border-radius:0 8px 8px 0}
 table.cmp tr.cur td{background:var(--sel);font-weight:600}
 table.cmp td.n{font-family:var(--f-mono);text-align:right;white-space:nowrap}
 table.cmp .best{color:var(--ok);font-weight:700}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.thm{flex:none;margin-top:4px}
+details.help summary{cursor:pointer;font-family:var(--f-display);font-weight:700;font-size:17px}
+details.help ol{margin:10px 0 0;padding-left:20px;display:grid;gap:4px}
+.stagegrid{display:grid;gap:14px}
+@media (min-width:1000px){.stagegrid{grid-template-columns:300px minmax(0,1fr)}}
+h3.mini{font-family:var(--f-display);font-size:15px;margin:0 0 6px;color:var(--muted)}
+.code{font-family:var(--f-mono);font-size:13.5px;background:var(--stage);border:1px solid var(--line);border-radius:10px;padding:5px 0;max-height:340px;overflow:auto}
+.code .ln{display:grid;grid-template-columns:20px 30px minmax(0,1fr) auto;align-items:center;gap:4px;padding:3px 8px 3px 2px;border-left:4px solid transparent;transition:background .25s}
+.code .ln.on{background:color-mix(in srgb,var(--c) 17%,transparent);border-left-color:var(--c)}
+.code .ln .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.code .ln .lb{color:var(--muted)}
+.code .bp{width:12px;height:12px;border-radius:50%;border:1.5px dashed var(--trace);cursor:pointer;justify-self:center;background:none;padding:0}
+.code .bp:hover{border-color:var(--bad)}
+.code .bp.set{background:var(--bad);border:0}
+.code .ad{color:var(--muted);font-size:11.5px}
+.code .bd{font-size:11px;font-weight:700;color:#fff;background:var(--c);border-radius:5px;padding:0 5px;margin-left:3px}
+.code .bd.stl{background:none;color:var(--warn);box-shadow:inset 0 0 0 1.5px var(--warn)}
+.code .bd.pred{background:none;color:var(--ok);box-shadow:inset 0 0 0 1.5px var(--ok)}
+.st .val{font-family:var(--f-mono);font-size:12.5px;fill:var(--muted)}
+.st .val.k{fill:var(--c);font-weight:600}
+select.spd{width:auto;padding:6px 8px;font-size:14px}
+.btb{display:grid;gap:6px}
+.btb div{display:flex;justify-content:space-between;gap:10px;background:var(--stage);border-radius:8px;padding:6px 10px;font-family:var(--f-mono);font-size:13.5px}
+.btb .y{color:var(--ok);font-weight:700}.btb .n{color:var(--muted);font-weight:700}
+.btb div.ch{outline:2px solid var(--ok)}
 .bar{height:8px;border-radius:4px;background:var(--if);display:inline-block;vertical-align:middle;margin-right:8px}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
-  <div class="eyebrow">Simulador · cauce de 5 etapas</div>
-  <h1>Segmentación de instrucciones en RISC-V</h1>
+  <div class="top">
+    <div>
+      <div class="eyebrow">Simulador · cauce de 5 etapas</div>
+      <h1>Segmentación de instrucciones en RISC-V</h1>
+    </div>
+    <button class="btn thm" id="thm" title="Cambiar entre tema claro y oscuro (el claro se ve mejor en el proyector)">🌓 Tema</button>
+  </div>
   <p>Mirá cómo avanzan las instrucciones por el cauce de 5 etapas, ciclo a ciclo. Probá los riesgos estructurales, de datos y de control, y cómo se resuelven con memoria Harvard, adelantamiento, reordenamiento y salto en ID.</p>
 </header>
+
+<details class="card help">
+  <summary>¿Cómo se usa?</summary>
+  <ol>
+    <li>Elegí un <b>ejemplo</b> o escribí tu programa, y las opciones del cauce.</li>
+    <li>Avanzá ciclo a ciclo con <b>▶|</b> o con las flechas del teclado, o tocá <b>Reproducir</b> (barra espaciadora).</li>
+    <li>A la izquierda, el <b>código</b> se pinta con el color de la etapa en la que está cada instrucción. Tocá el círculo de una línea para poner un <b>punto de parada</b>.</li>
+    <li>En cada etapa se ve qué hace la instrucción y con qué valores. Las flechas muestran los <b>adelantamientos</b> (verde) y las <b>esperas</b> (naranja).</li>
+    <li>Con <b>🎯 Modo práctica</b>, antes de cada ciclo tenés que adivinar qué va a pasar.</li>
+    <li>En <b>Comparar las soluciones</b> vas a ver cuántos ciclos ahorra cada mejora.</li>
+  </ol>
+</details>
 
 <section class="card">
   <h2>El cauce de 5 etapas</h2>
@@ -173,7 +222,10 @@ table.cmp .best{color:var(--ok);font-weight:700}
     <p class="hint">Sí: el resultado pasa directo a la ALU de la instrucción siguiente, sin esperar a WB.</p>
     <label class="f">El salto se resuelve en</label>
     <div class="seg" data-opt="br"><button data-v="EX">EX</button><button data-v="ID">ID</button></div>
-    <p class="hint">Se predice que el salto no se toma: si se toma, se anulan las instrucciones que ya entraron.</p>
+    <p class="hint">Si la predicción falla, se anulan las instrucciones que ya entraron.</p>
+    <label class="f">Predicción de saltos</label>
+    <div class="seg" data-opt="pred"><button data-v="NT">Siempre «no se toma»</button><button data-v="BTB">BTB de 1 bit</button></div>
+    <p class="hint">El BTB recuerda qué hizo cada salto la última vez. Si se tomó, la próxima vez capta directamente el destino.</p>
     <p style="margin:14px 0 0"><button class="btn pri" id="run">Simular</button></p>
   </div>
 </section>
@@ -185,7 +237,9 @@ table.cmp .best{color:var(--ok);font-weight:700}
     <button class="btn pri" id="play" title="Reproducir" aria-label="Reproducir">▶ Reproducir</button>
     <button class="btn" id="next" title="Ciclo siguiente" aria-label="Ciclo siguiente">▶|</button>
     <button class="btn" id="last" title="Al final" aria-label="Al final">⏭</button>
+    <select id="speed" class="spd" aria-label="Velocidad" title="Velocidad de «Reproducir»"><option value="1800">Lento</option><option value="1100" selected>Normal</option><option value="450">Rápido</option></select>
     <span class="cyc" id="cyc">Ciclo 1 <small>de 1</small></span>
+    <span class="ok-msg" id="bpMsg" role="status" style="color:var(--bad)"></span>
     <span class="sp"></span>
     <button class="btn tog" id="quizOn" aria-pressed="false" title="Antes de cada ciclo, adiviná qué va a pasar">🎯 Modo práctica</button>
     <span class="score" id="score"></span>
@@ -197,9 +251,18 @@ table.cmp .best{color:var(--ok);font-weight:700}
     <div class="opts" id="qopts"></div>
     <div class="fb" id="qfb"></div>
   </div>
-  <svg id="dp" viewBox="0 0 1000 330" role="img" aria-label="Cauce de 5 etapas en el ciclo actual"></svg>
-  <h2 style="margin-top:6px">En este ciclo</h2>
-  <ul class="events" id="ev"></ul>
+  <div class="stagegrid">
+    <div>
+      <h3 class="mini">Código</h3>
+      <div class="code" id="code"></div>
+      <p class="hint">● punto de parada: «Reproducir» se detiene cuando esa instrucción entra en IF.</p>
+    </div>
+    <div>
+      <svg id="dp" viewBox="0 0 1000 330" role="img" aria-label="Cauce de 5 etapas en el ciclo actual"></svg>
+      <h2 style="margin-top:6px">En este ciclo</h2>
+      <ul class="events" id="ev"></ul>
+    </div>
+  </div>
 </section>
 
 <section class="card">
@@ -215,8 +278,14 @@ table.cmp .best{color:var(--ok);font-weight:700}
 
 <section class="card">
   <h2>Comparar las soluciones</h2>
-  <p class="hint" style="margin:0 0 6px">El mismo programa con cada combinación de opciones. Tocá «Usar» para verla ciclo a ciclo.</p>
+  <p class="hint" style="margin:0 0 6px">El mismo programa con cada combinación de opciones (y la predicción de saltos elegida arriba). Tocá «Usar» para verla ciclo a ciclo.</p>
   <div class="tbl"><table class="cmp" id="cmp"></table></div>
+</section>
+
+<section class="card" id="btbCard" hidden>
+  <h2>Tabla de predicción (BTB)</h2>
+  <div class="btb" id="btb"></div>
+  <p class="hint">Cada salto guarda 1 bit: qué hizo la última vez. Se consulta en IF y se actualiza cuando el salto se resuelve.</p>
 </section>
 
 <section class="grid2">
@@ -242,14 +311,14 @@ table.cmp .best{color:var(--ok);font-weight:700}
     <article style="--c:var(--if)">
       <h3>De control</h3>
       <p>Mientras se evalúa un salto, el cauce ya captó las instrucciones siguientes. Si el salto se toma, hay que anularlas: son ciclos perdidos.</p>
-      <ul><li><b>Resolver el salto en ID:</b> se anula 1 instrucción en lugar de 2.</li><li><b>Predicción de saltos:</b> el procesador recuerda qué hizo cada salto antes.</li></ul>
-      <button class="btn" data-go="control">Salto en EX</button> <button class="btn" data-go="saltoid">Salto en ID</button> <button class="btn" data-go="bucle">Un bucle</button>
+      <ul><li><b>Resolver el salto en ID:</b> se anula 1 instrucción en lugar de 2.</li><li><b>Predicción de saltos (BTB):</b> el procesador recuerda qué hizo cada salto antes y, si se tomó, capta el destino sin esperar.</li></ul>
+      <button class="btn" data-go="control">Salto en EX</button> <button class="btn" data-go="saltoid">Salto en ID</button> <button class="btn" data-go="bucle">Un bucle</button> <button class="btn" data-go="prediccion">Con predicción</button>
     </article>
   </div>
 </section>
 
 <footer>
-  <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX.</p>
+  <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman, salvo con el BTB de 1 bit. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX.</p>
   <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C, y Stallings, <i>Organización y Arquitectura de Computadores</i>, cap. 12.4. Otro simulador, del ciclo de instrucción: <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
 </footer>
 </div>
@@ -279,9 +348,13 @@ const EJ = {
     src: '.init mem[0]=4\nlw  x5, 0(x10)\nadd x6, x5, x11\nsub x7, x6, x12\nor  x8, x13, x14\nand x9, x8, x7' },
   bucle: { t: 'Un bucle: cada vuelta paga el salto', o: { mem: 'H', fwd: true, br: 'EX' },
     src: '# suma 10 tres veces\n.init x1=3\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
+  prediccion: { t: '3 · Solución: predicción de saltos (BTB)', o: { mem: 'H', fwd: true, br: 'EX', pred: 'BTB' },
+    src: '# suma 10 cinco veces\n.init x1=5\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
 };
-const opts = { mem: 'H', fwd: true, br: 'EX' };
-let sim = null, cur = 1, timer = null;
+const DEF = { mem: 'H', fwd: true, br: 'EX', pred: 'NT' };
+const opts = Object.assign({}, DEF);
+let sim = null, prog = null, cur = 1, timer = null;
+const bps = new Set();
 
 const sel = $('#ej');
 Object.entries(EJ).forEach(([k, e]) => { const o = document.createElement('option'); o.value = k; o.textContent = e.t; sel.appendChild(o); });
@@ -301,7 +374,7 @@ document.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => 
 }));
 function load(k) {
   const e = EJ[k]; if (!e) return;
-  sel.value = k; $('#src').value = e.src; Object.assign(opts, e.o); syncSeg(); run();
+  sel.value = k; $('#src').value = e.src; Object.assign(opts, DEF, e.o); bps.clear(); syncSeg(); run();
   const u = new URL(location); u.searchParams.set('ejemplo', k); history.replaceState(null, '', u);
 }
 sel.addEventListener('change', () => { if (sel.value) load(sel.value); });
@@ -318,7 +391,7 @@ const QOPT = [
 ];
 const QNAME = Object.fromEntries(QOPT);
 function answerOf(c) {
-  const k = new Set((sim.cyc[c]?.events || []).map(e => e.t).filter(t => t !== 'wb'));
+  const k = new Set((sim.cyc[c]?.events || []).map(e => e.t).filter(t => t !== 'wb' && t !== 'bp'));
   return k.size ? k : new Set(['none']);
 }
 function askQuiz() {
@@ -360,8 +433,8 @@ const b64d = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, 
 $('#share').onclick = async () => {
   const u = new URL(location.origin + location.pathname);
   if (sel.value) u.searchParams.set('ejemplo', sel.value); else u.searchParams.set('prog', b64e($('#src').value));
-  const eo = sel.value ? EJ[sel.value].o : null;
-  if (!eo || eo.mem !== opts.mem || eo.fwd !== opts.fwd || eo.br !== opts.br) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); }
+  const eo = sel.value ? Object.assign({}, DEF, EJ[sel.value].o) : null;
+  if (!eo || ['mem', 'fwd', 'br', 'pred'].some(k => eo[k] !== opts[k])) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); u.searchParams.set('pred', opts.pred); }
   try { await navigator.clipboard.writeText(u.href); $('#shareMsg').textContent = 'Enlace copiado'; }
   catch { $('#shareMsg').textContent = u.href; }
   setTimeout(() => { $('#shareMsg').textContent = ''; }, 4000);
@@ -369,7 +442,7 @@ $('#share').onclick = async () => {
 const CFGS = [];
 ['VN', 'H'].forEach(mem => [false, true].forEach(fwd => ['EX', 'ID'].forEach(br => CFGS.push({ mem, fwd, br }))));
 function renderCmp() {
-  let prog; try { prog = RVPipe.assemble($('#src').value); } catch { $('#cmp').textContent = ''; return; }
+  if (!prog) { $('#cmp').textContent = ''; return; }
   const res = CFGS.map(o => ({ o, r: RVPipe.simulate(prog, Object.assign({}, opts, o)) }));
   const best = Math.min(...res.map(x => x.r.total)), worst = Math.max(...res.map(x => x.r.total));
   const t = $('#cmp');
@@ -391,12 +464,13 @@ function renderCmp() {
 
 function run() {
   stop();
-  $('#err').textContent = '';
+  $('#err').textContent = ''; $('#bpMsg').textContent = '';
   try {
-    const prog = RVPipe.assemble($('#src').value);
+    prog = RVPipe.assemble($('#src').value);
     sim = RVPipe.simulate(prog, opts);
+    [...bps].forEach(k => { if (k >= prog.ins.length) bps.delete(k); });
     if (sim.truncated) $('#err').textContent = `El programa no terminó en ${sim.opts.maxCycles} ciclos: se muestra hasta ahí.`;
-  } catch (e) { $('#err').textContent = e.message; return; }
+  } catch (e) { prog = null; $('#err').textContent = e.message; return; }
   cur = 1; quizPending = false; $('#quiz').classList.remove('show');
   render(); renderCmp();
   if (quizOn) askQuiz();
@@ -408,19 +482,31 @@ $('#first').onclick = () => { stop(); go(1); };
 $('#prev').onclick = () => step(-1);
 $('#next').onclick = () => step(1);
 $('#last').onclick = () => { stop(); go(sim.total); };
-function stop() { if (timer) { clearInterval(timer); timer = null; } $('#play').textContent = '▶ Reproducir'; }
+function stop() { if (timer !== null) { clearInterval(timer); timer = null; } $('#play').textContent = '▶ Reproducir'; }
 $('#play').onclick = () => {
-  if (timer) return stop();
+  if (timer !== null) return stop();
   if (quizOn) return step(1);
   if (cur >= sim.total) cur = 0;
-  $('#play').textContent = '⏸ Pausa';
-  go(cur + 1);
-  timer = setInterval(() => { if (cur >= sim.total) stop(); else go(cur + 1); }, 1100);
+  $('#play').textContent = '⏸ Pausa'; $('#bpMsg').textContent = '';
+  const tick = () => {
+    if (cur >= sim.total) return stop();
+    go(cur + 1);
+    const f = sim.cyc[cur].occ.IF;
+    if (f !== null && f !== -1 && bps.has(sim.rows[f].I.pc / 4) && sim.rows[f].cells[cur] === 'IF') {
+      stop(); $('#bpMsg').textContent = `● Parada: ${sim.rows[f].I.text} entró en IF`;
+    }
+  };
+  timer = 0; // en marcha
+  tick();
+  if (timer === null) return; // se detuvo en un punto de parada
+  timer = setInterval(tick, +$('#speed').value);
 };
+$('#speed').onchange = () => { if (timer !== null) { stop(); $('#play').click(); } };
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
   if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('#play').click(); }
 });
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -429,6 +515,33 @@ const ST = [['IF', 'Captar', '--if'], ['ID', 'Decodificar', '--id'], ['EX', 'Eje
 const X0 = 20, W = 164, GAP = 32, Y = 70, H = 116;
 const sx = i => X0 + i * (W + GAP);
 const short = t => t.length > 19 ? t.slice(0, 18) + '…' : t;
+
+const hex = n => '0x' + n.toString(16).toUpperCase().padStart(2, '0');
+const OPS = { add: '+', sub: '−', and: '&', or: '|', xor: '^' };
+// qué hace la instrucción en cada etapa, con sus valores
+function valOf(k, v) {
+  const row = sim.rows[v], I = row.I, op = I.op;
+  if (op === 'nop') return '';
+  if (k === 'IF') return row.predT ? `BTB: salta a «${I.labelT}»` : `PC = ${hex(I.pc)}`;
+  if (k === 'ID') {
+    if (RVPipe.isBranch(I) && sim.opts.br === 'ID') return row.taken ? `${row.a} vs ${row.b}: salta` : `compara x${I.rs1}, x${I.rs2}`;
+    return I.uses.length ? 'lee ' + [...new Set(I.uses)].map(r => 'x' + r).join(', ') : 'lee x0';
+  }
+  if (k === 'EX') {
+    if (OPS[op]) return `${row.a} ${OPS[op]} ${row.b} = ${row.val ?? 0}`;
+    if (op === 'slt') return `${row.a} < ${row.b} → ${row.val ?? 0}`;
+    if (op === 'addi') return `${row.a} + ${I.imm} = ${row.val ?? 0}`;
+    if (op === 'lw' || op === 'sw') return `dir = ${row.a} + ${I.imm} = ${row.addr}`;
+    if (RVPipe.isBranch(I)) return sim.opts.br === 'ID' ? 'ya se resolvió en ID' : `${row.a} ${op === 'beq' ? '=' : '≠'} ${row.b}? ${row.taken ? 'sí: salta' : 'no: sigue'}`;
+  }
+  if (k === 'MEM') {
+    if (op === 'lw') return `lee mem[${row.addr}] → ${row.val}`;
+    if (op === 'sw') return `mem[${row.addr}] ← ${row.store}`;
+    return 'no usa la memoria';
+  }
+  if (k === 'WB') return I.writes ? `x${I.rd} ← ${row.val}` : 'no escribe';
+  return '';
+}
 
 function renderDP() {
   const svg = $('#dp'); svg.textContent = '';
@@ -485,8 +598,12 @@ function renderDP() {
       g.appendChild(el('text', { x: x + W / 2, y: Y + 72, class: 'ins', 'text-anchor': 'middle', fill: 'var(--warn)', style: 'fill:var(--warn)' }, 'burbuja'));
     } else if (v !== null) {
       const moved = stepped && i > 0 && stepped[ST[i - 1][0]] === v && !stalled;
-      g.appendChild(el('text', { x: x + W / 2, y: Y + 70, class: 'ins' + (moved ? ' slide' : ''), 'text-anchor': 'middle' }, short(rows[v].I.text)));
-      if (stalled) g.appendChild(el('text', { x: x + W / 2, y: Y + 98, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--warn)' }, 'detenida'));
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 66, class: 'ins' + (moved ? ' slide' : ''), 'text-anchor': 'middle' }, short(rows[v].I.text)));
+      if (stalled) g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--warn)' }, 'detenida'));
+      else if (!(k === 'IF' && conf)) {
+        const vt = valOf(k, v);
+        if (vt) g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'val' + (k === 'EX' || k === 'WB' || (k === 'MEM' && RVPipe.isMemOp(rows[v].I)) ? ' k' : ''), 'text-anchor': 'middle' }, vt.length > 23 ? vt.slice(0, 22) + '…' : vt));
+      }
     } else if (killed[k]) {
       g.appendChild(el('text', { x: x + W / 2, y: Y + 66, class: 'ins', 'text-anchor': 'middle', style: 'fill:var(--muted);text-decoration:line-through' }, short(killed[k])));
       g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--bad)' }, '✗ anulada'));
@@ -520,7 +637,58 @@ function renderDP() {
   }
 }
 
-const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb' };
+const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb', bp: '--ok' };
+function renderCode() {
+  const box = $('#code'), occ = sim.cyc[cur].occ;
+  const at = prog.ins.map(() => []);
+  ST.forEach(([k, , c]) => {
+    const v = occ[k]; if (v === null || v === -1) return;
+    const r = sim.rows[v];
+    at[r.I.pc / 4].push({ k, c, stl: (r.cells[cur] || '').startsWith('('), pred: k === 'IF' && r.predT });
+  });
+  (sim.cyc[cur].flushNow || []).forEach(x => { if (x !== null && x !== undefined) at[sim.rows[x].I.pc / 4].push({ k: '✗', c: '--bad' }); });
+  box.textContent = '';
+  prog.ins.forEach((I, i) => {
+    const d = document.createElement('div');
+    const main = at[i].filter(a => a.k !== '✗').slice(-1)[0];
+    d.className = 'ln' + (main ? ' on' : '');
+    if (main) d.style.setProperty('--c', `var(${main.c})`);
+    const b = document.createElement('button');
+    b.className = 'bp' + (bps.has(i) ? ' set' : ''); b.title = bps.has(i) ? 'Quitar el punto de parada' : 'Poner un punto de parada';
+    b.setAttribute('aria-label', b.title + ' en ' + I.text);
+    b.onclick = () => { bps.has(i) ? bps.delete(i) : bps.add(i); renderCode(); };
+    d.appendChild(b);
+    d.insertAdjacentHTML('beforeend', `<span class="ad">${hex(I.pc)}</span>`);
+    const t = document.createElement('span'); t.className = 't'; t.title = RVPipe.name(I);
+    if (I.label) t.innerHTML = `<span class="lb"></span>`, t.firstChild.textContent = I.label + ': ';
+    t.appendChild(document.createTextNode(I.text)); d.appendChild(t);
+    const bd = document.createElement('span');
+    at[i].forEach(a => {
+      const s = document.createElement('span');
+      s.className = 'bd' + (a.stl ? ' stl' : '') + (a.pred ? ' pred' : '');
+      s.style.setProperty('--c', `var(${a.c})`); s.textContent = a.k + (a.pred ? ' ↷' : '');
+      if (a.stl) s.title = 'detenida en ' + a.k; if (a.pred) s.title = 'el BTB predice que se toma';
+      bd.appendChild(s);
+    });
+    d.appendChild(bd); box.appendChild(d);
+  });
+}
+function renderBTB() {
+  const on = sim.opts.pred === 'BTB';
+  $('#btbCard').hidden = !on; if (!on) return;
+  const b = sim.cyc[cur].btb, pb = cur > 1 ? sim.cyc[cur - 1].btb : {};
+  const brs = prog.ins.filter(RVPipe.isBranch);
+  $('#btb').innerHTML = brs.length ? '' : '<div>El programa no tiene saltos.</div>';
+  brs.forEach(I => {
+    const d = document.createElement('div');
+    const v = b[I.pc];
+    if (cur > 1 && v !== pb[I.pc]) d.className = 'ch';
+    d.innerHTML = `<span>${hex(I.pc)}  </span><span class="${v ? 'y' : 'n'}"></span>`;
+    d.firstChild.append(I.text);
+    d.lastChild.textContent = v === undefined ? 'sin datos → predice «no se toma»' : v ? 'se tomó → predice «se toma»' : 'no se tomó → predice «no se toma»';
+    $('#btb').appendChild(d);
+  });
+}
 function renderEvents() {
   const ul = $('#ev'); ul.textContent = '';
   const list = sim.cyc[cur].events;
@@ -556,9 +724,13 @@ function renderTable() {
       const v = c <= cur ? r.cells[c] : undefined;
       if (v) {
         td.textContent = v;
-        if (v === '--') td.classList.add('wait');
+        if (v === '--') { td.classList.add('wait'); td.title = sim.cyc[c].structNow ? 'No pudo captarse: la memoria la usa MEM' : 'Todavía no pudo captarse: IF está ocupada'; }
         else if (v === '✗') td.classList.add('kill');
-        else if (v.startsWith('(')) td.classList.add('bub');
+        else if (v.startsWith('(')) {
+          td.classList.add('bub');
+          const sn = sim.cyc[c].stallNow, ri = sim.rows.indexOf(r);
+          td.title = sn && sn.r === ri ? 'Burbuja: espera ' + sn.waits.map(w => `x${w.reg} de ${sim.rows[w.P].I.text}`).join(' y ') : 'Detenida: la instrucción de adelante no avanza';
+        }
         else td.classList.add('s-' + v);
       }
       if (c === cur) td.classList.add('cur');
@@ -579,6 +751,7 @@ function renderStats() {
     [s.struct, 'ciclos perdidos por riesgo estructural'],
     [s.flushed, 'instrucciones anuladas por saltos'],
     [s.fwd, 'adelantamientos'],
+    ...(s.branches ? [[`${s.branches - s.mispred} de ${s.branches}`, 'saltos bien predichos']] : []),
     [(N / Math.max(1, s.retired)).toFixed(2), 'ciclos por instrucción (CPI)'],
   ];
   $('#stats').innerHTML = items.map(([b, t]) => `<div class="stat"><b>${b}</b><span>${t}</span></div>`).join('');
@@ -596,21 +769,32 @@ function render() {
   $('#cyc').innerHTML = `Ciclo ${cur} <small>de ${sim.total}</small>`;
   $('#prev').disabled = $('#first').disabled = cur <= 1;
   $('#next').disabled = $('#last').disabled = cur >= sim.total;
-  renderDP(); renderEvents(); renderTable(); renderStats(); renderRegs();
+  renderDP(); renderCode(); renderEvents(); renderTable(); renderStats(); renderRegs(); renderBTB();
 }
+
+const THM = ['', 'light', 'dark'], THN = { '': '🌓 Tema: automático', light: '☀️ Tema: claro', dark: '🌙 Tema: oscuro' };
+function setTheme(t) {
+  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  $('#thm').textContent = THN[t];
+  try { localStorage.setItem('cauce-tema', t); } catch {}
+}
+$('#thm').onclick = () => setTheme(THM[(THM.indexOf(document.documentElement.dataset.theme || '') + 1) % 3]);
+let savedT = ''; try { savedT = localStorage.getItem('cauce-tema') || ''; } catch {}
+setTheme(THM.includes(savedT) ? savedT : '');
 
 const qs = new URLSearchParams(location.search), q = qs.get('ejemplo');
 const urlOpts = () => {
   if (['VN', 'H'].includes(qs.get('mem'))) opts.mem = qs.get('mem');
   if (['0', '1'].includes(qs.get('fwd'))) opts.fwd = qs.get('fwd') === '1';
   if (['EX', 'ID'].includes(qs.get('br'))) opts.br = qs.get('br');
+  if (['NT', 'BTB'].includes(qs.get('pred'))) opts.pred = qs.get('pred');
 };
 if (qs.get('prog')) {
   try { $('#src').value = b64d(qs.get('prog')); } catch { $('#src').value = ''; }
   sel.value = ''; urlOpts(); syncSeg(); run();
 } else {
   load(EJ[q] ? q : 'estructural');
-  if (qs.has('mem') || qs.has('fwd') || qs.has('br')) { urlOpts(); syncSeg(); run(); }
+  if (['mem', 'fwd', 'br', 'pred'].some(k => qs.has(k))) { urlOpts(); syncSeg(); run(); }
 }
 </script>
 </body>

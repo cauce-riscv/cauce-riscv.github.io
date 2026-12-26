@@ -16,18 +16,23 @@ Enlace: https://cauce-riscv.github.io/
 
 ## Qué se puede hacer
 
-- Avanzar ciclo a ciclo (o con las flechas del teclado) y ver qué instrucción hay en cada etapa.
+- Avanzar ciclo a ciclo (con las flechas del teclado) o reproducir (barra espaciadora), en tres velocidades.
+- Ver el **código coloreado por etapa**: cada línea se pinta con el color de la etapa en la que está su instrucción.
+- Poner **puntos de parada** tocando el círculo de una línea: «Reproducir» se detiene cuando esa instrucción entra en IF.
+- Ver en cada etapa **qué hace la instrucción y con qué valores** (por ejemplo `5 + 3 = 8`, `lee mem[0] → 10`, `x1 ← 8`).
 - Ver el diagrama del cauce con la misma notación de los prácticos: `(ID)` para una burbuja, `--` para una instrucción que todavía no pudo ser captada y `✗` para una instrucción anulada.
 - Leer en cada ciclo qué riesgo aparece y por qué.
-- Cambiar tres opciones y comparar:
+- Cambiar cuatro opciones y comparar:
   - **Memoria:** Von Neumann (una sola) o Harvard (instrucciones y datos por separado).
   - **Adelantamiento:** sí o no.
   - **El salto se resuelve en:** EX o ID.
-- Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX`).
+  - **Predicción de saltos:** siempre «no se toma», o un **BTB de 1 bit** que recuerda qué hizo cada salto la última vez. Con el BTB se ve su tabla, ciclo a ciclo.
+- Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX&pred=NT`).
 - **🎯 Modo práctica:** antes de cada ciclo, el simulador pregunta qué va a pasar (nada, riesgo estructural, riesgo de datos, adelantamiento o salto tomado) y cuenta los aciertos.
 - **Comparar las soluciones:** una tabla corre el mismo programa con las 8 combinaciones de opciones y muestra ciclos, CPI, burbujas e instrucciones anuladas; la mejor queda en verde y «Usar» la abre ciclo a ciclo.
 - Ver en el dibujo del cauce los registros de segmentación (IF/ID, ID/EX, EX/MEM, MEM/WB), la flecha de **adelantamiento** y, cuando hay una burbuja, una flecha punteada que muestra qué dato espera la instrucción detenida en ID.
-- Tocar un ciclo del diagrama para ir directo a él.
+- Tocar un ciclo del diagrama para ir directo a él. Al pasar el mouse por una burbuja, dice qué dato espera.
+- Elegir tema claro u oscuro (el claro se ve mejor en el proyector).
 
 ## Ejemplos
 
@@ -45,6 +50,7 @@ Cada ejemplo se puede abrir directo con `?ejemplo=`, por ejemplo https://cauce-r
 | `?ejemplo=saltoid` | Solución: resolver el salto en ID, se anula 1 |
 | `?ejemplo=desafio` | Carga-uso y adelantamientos en el mismo programa |
 | `?ejemplo=bucle` | Un bucle: cada vuelta paga el salto |
+| `?ejemplo=prediccion` | Solución: un BTB de 1 bit en un bucle de 5 vueltas; solo falla en la primera y en la última |
 
 ## Programas
 
@@ -63,8 +69,14 @@ fin:  or   x11, x12, x13
 - Cada etapa dura 1 ciclo de reloj y se capta como máximo una instrucción por ciclo, en orden.
 - El banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID).
 - Dos instrucciones no pueden estar en la misma etapa en el mismo ciclo. Si una se detiene, las que vienen detrás también.
-- Se predice que los saltos no se toman.
+- Se predice que los saltos no se toman, salvo con el BTB de 1 bit, que se consulta en IF y se actualiza cuando el salto se resuelve.
 - Para simplificar, `sw` necesita sus dos registros al llegar a EX.
+
+## Ideas tomadas de otros simuladores
+
+- **WinMIPS64 y WinDLX:** el código coloreado por etapa, el BTB y las estadísticas de detenciones.
+- **Ripes:** los valores que pasan por cada etapa.
+- **MARS y EduMIPS64:** los puntos de parada y la velocidad de ejecución.
 
 ## Bibliografía
 
