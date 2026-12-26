@@ -23,7 +23,11 @@ Enlace: https://cauce-riscv.github.io/
   - **Memoria:** Von Neumann (una sola) o Harvard (instrucciones y datos por separado).
   - **Adelantamiento:** sí o no.
   - **El salto se resuelve en:** EX o ID.
-- Escribir tu propio programa.
+- Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX`).
+- **🎯 Modo práctica:** antes de cada ciclo, el simulador pregunta qué va a pasar (nada, riesgo estructural, riesgo de datos, adelantamiento o salto tomado) y cuenta los aciertos.
+- **Comparar las soluciones:** una tabla corre el mismo programa con las 8 combinaciones de opciones y muestra ciclos, CPI, burbujas e instrucciones anuladas; la mejor queda en verde y «Usar» la abre ciclo a ciclo.
+- Ver en el dibujo del cauce los registros de segmentación (IF/ID, ID/EX, EX/MEM, MEM/WB), la flecha de **adelantamiento** y, cuando hay una burbuja, una flecha punteada que muestra qué dato espera la instrucción detenida en ID.
+- Tocar un ciclo del diagrama para ir directo a él.
 
 ## Ejemplos
 

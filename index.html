@@ -108,6 +108,32 @@ td.kill{color:var(--bad);font-weight:700;font-size:16px}
 footer{color:var(--muted);font-size:13px;margin-top:20px}
 footer a{color:inherit}
 code{font-family:var(--f-mono);font-size:.92em}
+.btn.tog[aria-pressed="true"]{background:var(--ok);color:#fff;border-color:transparent}
+.player .sp{flex:1}
+.ok-msg{font-size:13px;color:var(--ok);font-weight:600}
+.st .ins.slide{animation:sl .38s ease-out}
+@keyframes sl{from{transform:translateX(-196px);opacity:.25}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.st .ins.slide{animation:none}}
+.latch-lab{font-family:var(--f-mono);font-size:10.5px;fill:var(--muted)}
+.dep{stroke:var(--warn);stroke-width:3;fill:none;stroke-dasharray:7 5}
+.quiz{display:none;background:var(--stage);border:2px solid var(--ok);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.quiz.show{display:block}
+.quiz h3{font-family:var(--f-display);font-size:17px;margin:0 0 8px}
+.quiz .opts{display:flex;flex-wrap:wrap;gap:8px}
+.quiz .fb{margin-top:10px;font-size:14px;min-height:1.2em}
+.quiz .fb.good{color:var(--ok);font-weight:600}
+.quiz .fb.bad{color:var(--bad);font-weight:600}
+.score{font-size:13px;color:var(--muted);margin-left:4px}
+th.click,td.c.click{cursor:pointer}
+table.cmp{font-family:var(--f-body);font-size:14px;border-spacing:0 4px;width:100%}
+table.cmp th{text-align:left;padding:4px 10px;font-size:12.5px}
+table.cmp td{background:var(--stage);padding:6px 10px}
+table.cmp td:first-child{border-radius:8px 0 0 8px}
+table.cmp td:last-child{border-radius:0 8px 8px 0}
+table.cmp tr.cur td{background:var(--sel);font-weight:600}
+table.cmp td.n{font-family:var(--f-mono);text-align:right;white-space:nowrap}
+table.cmp .best{color:var(--ok);font-weight:700}
+.bar{height:8px;border-radius:4px;background:var(--if);display:inline-block;vertical-align:middle;margin-right:8px}
 </style>
 </head>
 <body>
@@ -160,6 +186,16 @@ code{font-family:var(--f-mono);font-size:.92em}
     <button class="btn" id="next" title="Ciclo siguiente" aria-label="Ciclo siguiente">▶|</button>
     <button class="btn" id="last" title="Al final" aria-label="Al final">⏭</button>
     <span class="cyc" id="cyc">Ciclo 1 <small>de 1</small></span>
+    <span class="sp"></span>
+    <button class="btn tog" id="quizOn" aria-pressed="false" title="Antes de cada ciclo, adiviná qué va a pasar">🎯 Modo práctica</button>
+    <span class="score" id="score"></span>
+    <button class="btn" id="share" title="Copiar un enlace con este programa y estas opciones">🔗 Compartir</button>
+    <span class="ok-msg" id="shareMsg" role="status"></span>
+  </div>
+  <div class="quiz" id="quiz" aria-live="polite">
+    <h3 id="qh">¿Qué pasa en el próximo ciclo?</h3>
+    <div class="opts" id="qopts"></div>
+    <div class="fb" id="qfb"></div>
   </div>
   <svg id="dp" viewBox="0 0 1000 330" role="img" aria-label="Cauce de 5 etapas en el ciclo actual"></svg>
   <h2 style="margin-top:6px">En este ciclo</h2>
@@ -175,6 +211,12 @@ code{font-family:var(--f-mono);font-size:.92em}
 <section class="card">
   <h2>Resultado</h2>
   <div class="stats" id="stats"></div>
+</section>
+
+<section class="card">
+  <h2>Comparar las soluciones</h2>
+  <p class="hint" style="margin:0 0 6px">El mismo programa con cada combinación de opciones. Tocá «Usar» para verla ciclo a ciclo.</p>
+  <div class="tbl"><table class="cmp" id="cmp"></table></div>
 </section>
 
 <section class="grid2">
@@ -266,6 +308,87 @@ sel.addEventListener('change', () => { if (sel.value) load(sel.value); });
 $('#src').addEventListener('input', () => { sel.value = ''; });
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { load(b.dataset.go); $('#ej').scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
 
+let quizOn = false, quizPending = false, hits = 0, tries = 0;
+const QOPT = [
+  ['none', 'Todo avanza, sin riesgos'],
+  ['struct', 'Riesgo estructural'],
+  ['data', 'Riesgo de datos: burbuja'],
+  ['fwd', 'Adelantamiento'],
+  ['ctl', 'Salto tomado: se anulan instrucciones'],
+];
+const QNAME = Object.fromEntries(QOPT);
+function answerOf(c) {
+  const k = new Set((sim.cyc[c]?.events || []).map(e => e.t).filter(t => t !== 'wb'));
+  return k.size ? k : new Set(['none']);
+}
+function askQuiz() {
+  quizPending = true;
+  $('#qh').textContent = `¿Qué pasa en el ciclo ${cur + 1}?`;
+  $('#qfb').textContent = ''; $('#qfb').className = 'fb';
+  const box = $('#qopts'); box.textContent = '';
+  QOPT.forEach(([k, t]) => {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = t;
+    b.onclick = () => {
+      if (!quizPending) return;
+      quizPending = false; tries++;
+      const ans = answerOf(cur + 1), good = ans.has(k);
+      if (good) hits++;
+      const fb = $('#qfb');
+      fb.className = 'fb ' + (good ? 'good' : 'bad');
+      fb.textContent = good ? '✓ ¡Bien! Mirá el detalle abajo, en «En este ciclo».'
+        : '✗ No. Lo que pasa es: ' + [...ans].map(x => QNAME[x].toLowerCase()).join(' y ') + '. Mirá el detalle abajo.';
+      $('#score').textContent = `aciertos ${hits} de ${tries}`;
+      go(cur + 1);
+    };
+    box.appendChild(b);
+  });
+  $('#quiz').classList.add('show');
+}
+function step(d) {
+  stop();
+  if (d > 0 && quizOn && cur < sim.total) { if (!quizPending) askQuiz(); return; }
+  go(cur + d);
+}
+$('#quizOn').onclick = () => {
+  quizOn = !quizOn; $('#quizOn').setAttribute('aria-pressed', quizOn);
+  hits = tries = 0; $('#score').textContent = '';
+  quizPending = false; $('#quiz').classList.remove('show');
+  if (quizOn) { stop(); go(1); askQuiz(); }
+};
+const b64e = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+$('#share').onclick = async () => {
+  const u = new URL(location.origin + location.pathname);
+  if (sel.value) u.searchParams.set('ejemplo', sel.value); else u.searchParams.set('prog', b64e($('#src').value));
+  const eo = sel.value ? EJ[sel.value].o : null;
+  if (!eo || eo.mem !== opts.mem || eo.fwd !== opts.fwd || eo.br !== opts.br) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); }
+  try { await navigator.clipboard.writeText(u.href); $('#shareMsg').textContent = 'Enlace copiado'; }
+  catch { $('#shareMsg').textContent = u.href; }
+  setTimeout(() => { $('#shareMsg').textContent = ''; }, 4000);
+};
+const CFGS = [];
+['VN', 'H'].forEach(mem => [false, true].forEach(fwd => ['EX', 'ID'].forEach(br => CFGS.push({ mem, fwd, br }))));
+function renderCmp() {
+  let prog; try { prog = RVPipe.assemble($('#src').value); } catch { $('#cmp').textContent = ''; return; }
+  const res = CFGS.map(o => ({ o, r: RVPipe.simulate(prog, Object.assign({}, opts, o)) }));
+  const best = Math.min(...res.map(x => x.r.total)), worst = Math.max(...res.map(x => x.r.total));
+  const t = $('#cmp');
+  t.innerHTML = '<tr><th>Memoria</th><th>Adelantamiento</th><th>Salto en</th><th>Ciclos</th><th>CPI</th><th>Burbujas</th><th>Anuladas</th><th></th></tr>';
+  res.forEach(({ o, r }) => {
+    const tr = document.createElement('tr');
+    const isCur = o.mem === opts.mem && o.fwd === opts.fwd && o.br === opts.br;
+    if (isCur) tr.className = 'cur';
+    const w = Math.round(120 * r.total / worst);
+    tr.innerHTML = `<td>${o.mem === 'VN' ? 'Von Neumann' : 'Harvard'}</td><td>${o.fwd ? 'sí' : 'no'}</td><td>${o.br}</td>`
+      + `<td class="n"><span class="bar" style="width:${w}px;background:var(${r.total === best ? '--ok' : '--if'})"></span><span class="${r.total === best ? 'best' : ''}">${r.total}</span></td>`
+      + `<td class="n">${(r.total / Math.max(1, r.stats.retired)).toFixed(2)}</td><td class="n">${r.stats.bubblesData + r.stats.struct}</td><td class="n">${r.stats.flushed}</td>`
+      + `<td>${isCur ? 'en pantalla' : '<button class="btn">Usar</button>'}</td>`;
+    const b = tr.querySelector('button');
+    if (b) b.onclick = () => { Object.assign(opts, o); syncSeg(); run(); $('.player').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    t.appendChild(tr);
+  });
+}
+
 function run() {
   stop();
   $('#err').textContent = '';
@@ -274,26 +397,30 @@ function run() {
     sim = RVPipe.simulate(prog, opts);
     if (sim.truncated) $('#err').textContent = `El programa no terminó en ${sim.opts.maxCycles} ciclos: se muestra hasta ahí.`;
   } catch (e) { $('#err').textContent = e.message; return; }
-  cur = 1; render();
+  cur = 1; quizPending = false; $('#quiz').classList.remove('show');
+  render(); renderCmp();
+  if (quizOn) askQuiz();
 }
 $('#run').addEventListener('click', run);
-const go = c => { cur = Math.max(1, Math.min(sim.total, c)); render(); };
+let prevCur = 0;
+const go = c => { prevCur = cur; cur = Math.max(1, Math.min(sim.total, c)); render(); };
 $('#first').onclick = () => { stop(); go(1); };
-$('#prev').onclick = () => { stop(); go(cur - 1); };
-$('#next').onclick = () => { stop(); go(cur + 1); };
+$('#prev').onclick = () => step(-1);
+$('#next').onclick = () => step(1);
 $('#last').onclick = () => { stop(); go(sim.total); };
 function stop() { if (timer) { clearInterval(timer); timer = null; } $('#play').textContent = '▶ Reproducir'; }
 $('#play').onclick = () => {
   if (timer) return stop();
+  if (quizOn) return step(1);
   if (cur >= sim.total) cur = 0;
   $('#play').textContent = '⏸ Pausa';
   go(cur + 1);
   timer = setInterval(() => { if (cur >= sim.total) stop(); else go(cur + 1); }, 1100);
 };
 document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
-  if (e.key === 'ArrowRight') { stop(); go(cur + 1); }
-  if (e.key === 'ArrowLeft') { stop(); go(cur - 1); }
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
 });
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -313,7 +440,9 @@ function renderDP() {
   ['IF/ID', 'ID/EX', 'EX/MEM', 'MEM/WB'].forEach((n, i) => {
     const x = sx(i) + W + GAP / 2 - 5;
     svg.appendChild(el('rect', { x, y: Y - 6, width: 10, height: H + 12, rx: 3, class: 'latch' }));
+    svg.appendChild(el('text', { x: x + 5, y: Y + H + 22, 'text-anchor': 'middle', class: 'latch-lab' }, n));
   });
+  const stepped = prevCur === cur - 1 && cur > 1 ? sim.cyc[cur - 1].occ : null;
   // memorias
   const memUse = occ.MEM !== null && occ.MEM !== -1 && RVPipe.isMemOp(rows[occ.MEM].I);
   const ifUse = occ.IF !== null && occ.IF !== -1;
@@ -355,7 +484,8 @@ function renderDP() {
     if (v === -1) {
       g.appendChild(el('text', { x: x + W / 2, y: Y + 72, class: 'ins', 'text-anchor': 'middle', fill: 'var(--warn)', style: 'fill:var(--warn)' }, 'burbuja'));
     } else if (v !== null) {
-      g.appendChild(el('text', { x: x + W / 2, y: Y + 70, class: 'ins', 'text-anchor': 'middle' }, short(rows[v].I.text)));
+      const moved = stepped && i > 0 && stepped[ST[i - 1][0]] === v && !stalled;
+      g.appendChild(el('text', { x: x + W / 2, y: Y + 70, class: 'ins' + (moved ? ' slide' : ''), 'text-anchor': 'middle' }, short(rows[v].I.text)));
       if (stalled) g.appendChild(el('text', { x: x + W / 2, y: Y + 98, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--warn)' }, 'detenida'));
     } else if (killed[k]) {
       g.appendChild(el('text', { x: x + W / 2, y: Y + 66, class: 'ins', 'text-anchor': 'middle', style: 'fill:var(--muted);text-decoration:line-through' }, short(killed[k])));
@@ -366,6 +496,17 @@ function renderDP() {
     if (k === 'IF' && conf) g.appendChild(el('text', { x: x + W / 2, y: Y + 98, class: 'note', 'text-anchor': 'middle', style: 'fill:var(--bad)' }, 'no puede captar'));
     svg.appendChild(g);
   });
+  // riesgo de datos: la instrucción detenida en ID espera el dato de una anterior
+  const stl = rec.stallNow;
+  if (stl && occ.ID === stl.r) {
+    stl.waits.forEach((w, j) => {
+      const pi = ['EX', 'MEM', 'WB'].findIndex(k => occ[k] === w.P);
+      if (pi < 0) return;
+      const x1 = sx(pi + 2) + W / 2 - 30 - j * 16, x2 = sx(1) + W / 2 - j * 16, top = 34 + j * 18;
+      svg.appendChild(el('path', { d: `M${x1},${Y} V${top} H${x2} V${Y - 4}`, class: 'dep' }));
+      svg.appendChild(el('text', { x: (x1 + x2) / 2, y: top - 6, 'text-anchor': 'middle', style: 'fill:var(--warn);font-weight:700;font-size:13px' }, `ID espera x${w.reg} de ${short(rows[w.P].I.text)}`));
+    });
+  }
   // adelantamiento: la instrucción en EX recibe el dato de MEM o WB
   const ex = occ.EX;
   if (ex !== null && ex !== -1 && rows[ex].fwdFrom && rows[ex].cells[cur] === 'EX') {
@@ -400,7 +541,7 @@ function renderTable() {
   const N = sim.total;
   const hr = document.createElement('tr');
   hr.appendChild(Object.assign(document.createElement('th'), { textContent: 'Instrucción', style: 'text-align:left' }));
-  for (let c = 1; c <= N; c++) { const th = document.createElement('th'); th.textContent = c; if (c === cur) th.className = 'cur'; hr.appendChild(th); }
+  for (let c = 1; c <= N; c++) { const th = document.createElement('th'); th.textContent = c; th.className = 'click' + (c === cur ? ' cur' : ''); th.title = `Ir al ciclo ${c}`; th.onclick = () => { stop(); go(c); }; hr.appendChild(th); }
   t.appendChild(hr);
   sim.rows.forEach(r => {
     const first = Math.min(...Object.keys(r.cells).map(Number));
@@ -421,6 +562,7 @@ function renderTable() {
         else td.classList.add('s-' + v);
       }
       if (c === cur) td.classList.add('cur');
+      if (v) { td.classList.add('click'); td.onclick = () => { stop(); go(c); }; }
       tr.appendChild(td);
     }
     t.appendChild(tr);
@@ -457,8 +599,19 @@ function render() {
   renderDP(); renderEvents(); renderTable(); renderStats(); renderRegs();
 }
 
-const q = new URLSearchParams(location.search).get('ejemplo');
-load(EJ[q] ? q : 'estructural');
+const qs = new URLSearchParams(location.search), q = qs.get('ejemplo');
+const urlOpts = () => {
+  if (['VN', 'H'].includes(qs.get('mem'))) opts.mem = qs.get('mem');
+  if (['0', '1'].includes(qs.get('fwd'))) opts.fwd = qs.get('fwd') === '1';
+  if (['EX', 'ID'].includes(qs.get('br'))) opts.br = qs.get('br');
+};
+if (qs.get('prog')) {
+  try { $('#src').value = b64d(qs.get('prog')); } catch { $('#src').value = ''; }
+  sel.value = ''; urlOpts(); syncSeg(); run();
+} else {
+  load(EJ[q] ? q : 'estructural');
+  if (qs.has('mem') || qs.has('fwd') || qs.has('br')) { urlOpts(); syncSeg(); run(); }
+}
 </script>
 </body>
 </html>

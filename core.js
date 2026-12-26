@@ -266,7 +266,7 @@
     const keep = rows.map(r => Object.values(r.cells).some(v => v !== '--'));
     const remap = {}; const outRows = [];
     rows.forEach((r, i) => { if (keep[i]) { remap[i] = outRows.length; outRows.push(r); } });
-    cyc.forEach(rec => { if (!rec) return; STAGES.forEach(st => { const x = rec.occ[st]; if (x !== null && x !== BUB) rec.occ[st] = remap[x] ?? null; }); rec.flushed = rec.flushed.map(x => remap[x]); if (rec.stall) rec.stall.r = remap[rec.stall.r]; });
+    cyc.forEach(rec => { if (!rec) return; STAGES.forEach(st => { const x = rec.occ[st]; if (x !== null && x !== BUB) rec.occ[st] = remap[x] ?? null; }); rec.flushed = rec.flushed.map(x => remap[x]); if (rec.stall) { rec.stall.r = remap[rec.stall.r]; rec.stall.waits = rec.stall.waits.map(w => Object.assign({}, w, { P: remap[w.P] })); } });
     outRows.forEach(r => { if (r.fwdFrom) r.fwdFrom.forEach(f => { f.P = remap[f.P]; }); });
     const total = cyc.length - 1;
     const ideal = stats.retired + 4;
