@@ -1,6 +1,6 @@
 # Segmentación de instrucciones en RISC-V
 
-Simulador del cauce de 5 etapas de RISC-V para aprender cómo funciona la segmentación de instrucciones, qué riesgos aparecen y cómo se resuelven.
+Simulador del cauce de 5 etapas de RISC-V para aprender cómo funciona la segmentación de instrucciones, qué riesgos aparecen y cómo se resuelven, incluida la ejecución fuera de orden.
 
 Enlace: https://cauce-riscv.github.io/
 
@@ -27,9 +27,10 @@ Enlace: https://cauce-riscv.github.io/
   - **Adelantamiento:** sí o no.
   - **El salto se resuelve en:** EX o ID.
   - **Predicción de saltos:** siempre «no se toma», o un **BTB de 1 bit** que recuerda qué hizo cada salto la última vez. Con el BTB se ve su tabla, ciclo a ciclo.
-- Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX&pred=NT`).
+  - **Ejecución:** en orden, o **fuera de orden**. Fuera de orden, el dibujo muestra la **ventana** de instrucciones que esperan sus datos, la ALU y la unidad de multiplicar y dividir por separado, y las instrucciones que ya terminaron y esperan su turno para guardarse en el orden del programa.
+- Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX&pred=NT&ooo=0`).
 - **🎯 Modo práctica:** antes de cada ciclo, el simulador pregunta qué va a pasar (nada, riesgo estructural, riesgo de datos, adelantamiento o salto tomado) y cuenta los aciertos.
-- **Comparar las soluciones:** una tabla corre el mismo programa con las 8 combinaciones de opciones y muestra ciclos, CPI, burbujas e instrucciones anuladas; la mejor queda en verde y «Usar» la abre ciclo a ciclo.
+- **Comparar las soluciones:** una tabla corre el mismo programa con las 12 combinaciones de opciones (8 en orden y 4 fuera de orden) y muestra ciclos, CPI, burbujas e instrucciones anuladas; la mejor queda en verde y «Usar» la abre ciclo a ciclo.
 - Ver en el dibujo del cauce los registros de segmentación (IF/ID, ID/EX, EX/MEM, MEM/WB), la flecha de **adelantamiento** y, en el ciclo en que se detecta un riesgo de datos, una flecha punteada naranja que explica por qué el dato no llega a tiempo a ID. Si el salto se resuelve en ID, una flecha verde muestra el dato que llega desde EX/MEM al comparador del salto.
 - Tocar un ciclo del diagrama para ir directo a él. Al pasar el mouse por una burbuja, dice qué dato espera.
 - Elegir tema claro u oscuro (el claro se ve mejor en el proyector).
@@ -52,10 +53,14 @@ Cada ejemplo se puede abrir directo con `?ejemplo=`, por ejemplo https://cauce-r
 | `?ejemplo=bucle` | Un bucle: cada vuelta paga el salto. Con el salto en ID tarda más (19 ciclos contra 18): `bne` necesita x1 en ID y `addi x1` recién lo calcula, así que hay 1 burbuja por vuelta |
 | `?ejemplo=bucleord` | Solución: el mismo bucle reordenado, con `addi x1` al principio. Con el salto en ID tarda 16 ciclos, sin burbujas |
 | `?ejemplo=prediccion` | Solución: un BTB de 1 bit en un bucle de 5 vueltas; solo falla en la primera y en la última |
+| `?ejemplo=division` | Una división de 4 ciclos, en orden: `sub`, `and` y `or` esperan detrás de `add`, aunque no dependen de nadie. 12 ciclos |
+| `?ejemplo=fueradeorden` | Solución: ejecución fuera de orden. `sub` y `and` se adelantan mientras la división trabaja, y los resultados se guardan en orden: 10 ciclos |
+
+El ejemplo de la división es el del episodio 12 de *Arquitectura para programadores*. El video no dibuja la etapa MEM, así que ahí cada instrucción tarda un ciclo menos (11 contra 9); la diferencia es la misma.
 
 ## Programas
 
-Instrucciones: `add sub and or xor slt addi lw sw beq bne nop`, con registros `x0` a `x31`.
+Instrucciones: `add sub and or xor slt mul div rem addi lw sw beq bne nop`, con registros `x0` a `x31`. `mul` tarda 2 ciclos en EX, y `div` y `rem`, 4 (como en RISC-V, dividir por 0 da −1).
 
 ```
 .init x4=7, x5=7, mem[0]=10   # valores iniciales (los demás empiezan en 0)
@@ -72,11 +77,21 @@ fin:  or   x11, x12, x13
 - Dos instrucciones no pueden estar en la misma etapa en el mismo ciclo. Si una se detiene, las que vienen detrás también.
 - Se predice que los saltos no se toman, salvo con el BTB de 1 bit, que se consulta en IF y se actualiza cuando el salto se resuelve.
 - Para simplificar, `sw` necesita sus dos registros al llegar a EX.
+- `mul`, `div` y `rem` usan una sola unidad, que no acepta otra operación hasta terminar. En orden, mientras siguen en EX, todo lo de atrás espera.
+- Fuera de orden:
+  - Se capta y se decodifica una instrucción por ciclo, en orden, a una ventana de hasta 8.
+  - En cada ciclo entra a EX la instrucción más vieja que tenga sus datos, en cada unidad: una ALU y una de multiplicar y dividir.
+  - Con adelantamiento, un resultado sirve al ciclo siguiente; sin adelantamiento, hay que esperar a que se guarde.
+  - Todas pasan por MEM, para comparar con el cauce en orden.
+  - Se guardan (WB) hasta 2 resultados por ciclo, en el orden del programa.
+  - Un `lw` espera a que se guarden los `sw` anteriores, y `sw` escribe la memoria al guardarse.
+  - El salto se resuelve en EX; si la predicción falla, se anulan todas las instrucciones que vienen después.
 
 ## Ideas tomadas de otros simuladores
 
 - **WinMIPS64 y WinDLX:** el código coloreado por etapa, el BTB y las estadísticas de detenciones.
 - **Ripes:** los valores que pasan por cada etapa.
+- **WinMIPS64 y los simuladores de Tomasulo:** las unidades de varios ciclos y la ventana de instrucciones que esperan sus datos.
 - **MARS y EduMIPS64:** los puntos de parada y la velocidad de ejecución.
 
 ## Bibliografía

@@ -91,6 +91,12 @@ td.s-MEM{background:color-mix(in srgb,var(--mem) 22%,var(--panel));color:var(--m
 td.s-WB{background:color-mix(in srgb,var(--wb) 22%,var(--panel));color:var(--wb);font-weight:600}
 td.bub{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 22%,var(--panel)) 0 5px,var(--panel) 5px 10px);color:var(--warn);font-weight:600}
 td.wait{color:var(--muted)}
+td.win{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 14%,var(--panel)) 0 5px,var(--panel) 5px 10px);color:var(--warn);font-weight:700}
+td.done{color:var(--muted);font-weight:700}
+.seg button:disabled{opacity:.45;cursor:default}
+.oo .lab2{font-family:var(--f-display);font-weight:700;font-size:16px;fill:var(--c)}
+.oo .it{font-family:var(--f-mono);font-size:12.5px;fill:var(--ink);font-weight:600}
+.oo .nt{font-size:11px;font-weight:600}
 td.kill{color:var(--bad);font-weight:700;font-size:16px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .stat{background:var(--stage);border-radius:10px;padding:8px 10px}
@@ -103,7 +109,7 @@ td.kill{color:var(--bad);font-weight:700;font-size:16px}
 .regs div.ch{outline:2px solid var(--wb)}
 .regs div span{color:var(--muted)}
 .learn{display:grid;gap:12px}
-@media (min-width:900px){.learn{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:900px){.learn{grid-template-columns:repeat(2,1fr)}}
 .learn article{background:var(--stage);border-radius:12px;padding:12px 14px;border-top:4px solid var(--c)}
 .learn h3{font-family:var(--f-display);margin:0 0 6px;font-size:17px}
 .learn p{margin:0 0 8px;font-size:14px}
@@ -178,7 +184,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     </div>
     <button class="btn thm" id="thm" title="Cambiar entre tema claro y oscuro (el claro se ve mejor en el proyector)">🌓 Tema</button>
   </div>
-  <p>Mirá cómo avanzan las instrucciones por el cauce de 5 etapas, ciclo a ciclo. Probá los riesgos estructurales, de datos y de control, y cómo se resuelven con memoria Harvard, adelantamiento, reordenamiento y salto en ID.</p>
+  <p>Mirá cómo avanzan las instrucciones por el cauce de 5 etapas, ciclo a ciclo. Probá los riesgos estructurales, de datos y de control, y cómo se resuelven con memoria Harvard, adelantamiento, reordenamiento, salto en ID, predicción de saltos y ejecución fuera de orden.</p>
 </header>
 
 <details class="card help">
@@ -189,6 +195,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     <li>A la izquierda, el <b>código</b> se pinta con el color de la etapa en la que está cada instrucción. Tocá el círculo de una línea para poner un <b>punto de parada</b>.</li>
     <li>En cada etapa se ve qué hace la instrucción y con qué valores. Las flechas muestran los <b>adelantamientos</b> (verde) y las <b>esperas</b> (naranja).</li>
     <li>Con <b>🎯 Modo práctica</b>, antes de cada ciclo tenés que adivinar qué va a pasar.</li>
+    <li>Con <b>Ejecución: fuera de orden</b> vas a ver la <b>ventana</b> de instrucciones que esperan sus datos y cómo los resultados se guardan en el orden del programa.</li>
     <li>En <b>Comparar las soluciones</b> vas a ver cuántos ciclos ahorra cada mejora.</li>
   </ol>
 </details>
@@ -210,7 +217,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     <select id="ej"></select>
     <label class="f" for="src">Programa</label>
     <textarea id="src" spellcheck="false"></textarea>
-    <p class="hint">Se admiten <code>add sub and or xor slt addi lw sw beq bne nop</code>, etiquetas (<code>fin:</code>) y valores iniciales con <code>.init x4=7, mem[0]=10</code>. Los registros empiezan en 0.</p>
+    <p class="hint">Se admiten <code>add sub and or xor slt mul div rem addi lw sw beq bne nop</code> (<code>mul</code> tarda 2 ciclos en EX; <code>div</code> y <code>rem</code>, 4), etiquetas (<code>fin:</code>) y valores iniciales con <code>.init x4=7, mem[0]=10</code>. Los registros empiezan en 0.</p>
     <div class="err" id="err" role="alert"></div>
   </div>
   <div>
@@ -222,10 +229,13 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     <p class="hint">Sí: el resultado pasa directo a la ALU de la instrucción siguiente, sin esperar a WB.</p>
     <label class="f">El salto se resuelve en</label>
     <div class="seg" data-opt="br"><button data-v="EX">EX</button><button data-v="ID">ID</button></div>
-    <p class="hint">Si la predicción falla, se anulan las instrucciones que ya entraron.</p>
+    <p class="hint" id="brHint">Si la predicción falla, se anulan las instrucciones que ya entraron.</p>
     <label class="f">Predicción de saltos</label>
     <div class="seg" data-opt="pred"><button data-v="NT">Siempre «no se toma»</button><button data-v="BTB">BTB de 1 bit</button></div>
     <p class="hint">El BTB recuerda qué hizo cada salto la última vez. Si se tomó, la próxima vez capta directamente el destino.</p>
+    <label class="f">Ejecución</label>
+    <div class="seg" data-opt="ooo"><button data-v="0">En orden</button><button data-v="1">Fuera de orden</button></div>
+    <p class="hint">Fuera de orden, una instrucción que no depende de nadie se adelanta a otra que espera. Los resultados se guardan igual en el orden del programa, hasta 2 por ciclo.</p>
     <p style="margin:14px 0 0"><button class="btn pri" id="run">Simular</button></p>
   </div>
 </section>
@@ -268,7 +278,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
 <section class="card">
   <h2>Diagrama del cauce</h2>
   <div class="tbl"><table id="tbl"></table></div>
-  <p class="hint">«(ID)»: la instrucción sigue en ID sin avanzar (burbuja). «--»: todavía no pudo ser captada. «✗»: se anula porque el salto se tomó.</p>
+  <p class="hint">«(ID)»: la instrucción sigue en ID sin avanzar (burbuja). «--»: todavía no pudo ser captada. «✗»: se anula porque el salto se tomó. Fuera de orden, «···» naranja: espera en la ventana para entrar a EX; «···» gris: ya terminó y espera su turno para guardarse.</p>
 </section>
 
 <section class="card">
@@ -278,7 +288,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
 
 <section class="card">
   <h2>Comparar las soluciones</h2>
-  <p class="hint" style="margin:0 0 6px">El mismo programa con cada combinación de opciones (y la predicción de saltos elegida arriba). Tocá «Usar» para verla ciclo a ciclo.</p>
+  <p class="hint" style="margin:0 0 6px">El mismo programa con cada combinación de opciones (y la predicción de saltos elegida arriba). Tocá «Usar» para verla ciclo a ciclo. Fuera de orden no hay burbujas: las instrucciones esperan en la ventana.</p>
   <div class="tbl"><table class="cmp" id="cmp"></table></div>
 </section>
 
@@ -314,12 +324,19 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
       <ul><li><b>Resolver el salto en ID:</b> se anula 1 instrucción en lugar de 2. Pero el salto necesita sus registros un ciclo antes: si los calcula la instrucción anterior, hay una burbuja. Reordenar el bucle lo evita.</li><li><b>Predicción de saltos (BTB):</b> el procesador recuerda qué hizo cada salto antes y, si se tomó, capta el destino sin esperar.</li></ul>
       <button class="btn" data-go="control">Salto en EX</button> <button class="btn" data-go="saltoid">Salto en ID</button> <button class="btn" data-go="bucle">Un bucle</button> <button class="btn" data-go="bucleord">Bucle reordenado</button> <button class="btn" data-go="prediccion">Con predicción</button>
     </article>
+    <article style="--c:var(--ex)">
+      <h3>Operaciones largas</h3>
+      <p>Una división tarda 4 ciclos en EX. En orden, todo lo que viene detrás espera, aunque no dependa de ella.</p>
+      <ul><li><b>Ejecución fuera de orden:</b> lo que ya tiene sus datos se adelanta y se ejecuta mientras la división trabaja.</li><li><b>Guardar en orden:</b> los resultados se escriben en el orden del programa, así que el resultado es el mismo que en orden.</li></ul>
+      <button class="btn" data-go="division">En orden</button> <button class="btn" data-go="fueradeorden">Fuera de orden</button>
+    </article>
   </div>
 </section>
 
 <footer>
-  <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman, salvo con el BTB de 1 bit. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX.</p>
-  <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C, y Stallings, <i>Organización y Arquitectura de Computadores</i>, cap. 12.4. Otro simulador, del ciclo de instrucción: <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
+  <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman, salvo con el BTB de 1 bit. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX. <code>mul</code> tarda 2 ciclos en EX, y <code>div</code> y <code>rem</code>, 4; hay una sola unidad para ellas.</p>
+  <p>Fuera de orden: se decodifica una instrucción por ciclo, en orden, a una ventana de hasta 8; en cada ciclo entra a EX la más vieja que esté lista en cada unidad (una ALU y una de multiplicar y dividir); con adelantamiento, un resultado sirve al ciclo siguiente; se guardan hasta 2 resultados por ciclo, en el orden del programa; un <code>lw</code> espera a que se guarden los <code>sw</code> anteriores, y <code>sw</code> escribe la memoria al guardarse. El salto se resuelve en EX.</p>
+  <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C y capítulo 3, y Stallings, <i>Organización y Arquitectura de Computadores</i>, caps. 12.4 y 16. Otro simulador, del ciclo de instrucción: <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
 </footer>
 </div>
 
@@ -327,6 +344,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
+const OOO_SRC = '# la división tarda 4 ciclos; las demás, 1\n.init x2=20, x3=4, x5=1, x7=9, x8=2, x10=6, x11=3, x13=1, x14=4\ndiv x1, x2, x3     # x1 = 20 / 4\nadd x4, x1, x5     # necesita x1\nsub x6, x7, x8     # no depende de nadie\nand x9, x10, x11   # no depende de nadie\nor  x12, x13, x14  # no depende de nadie';
 const EJ = {
   estructural: { t: '1 · Riesgo estructural (Von Neumann)', o: { mem: 'VN', fwd: true, br: 'EX' },
     src: 'lw  x1, 0(x2)\nadd x3, x4, x5\nsub x6, x7, x8\nor  x9, x10, x11' },
@@ -350,10 +368,15 @@ const EJ = {
     src: '# suma 10 tres veces\n.init x1=3\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
   bucleord: { t: '3 · Solución: bucle reordenado, el salto en ID gana', o: { mem: 'H', fwd: true, br: 'ID' },
     src: '# suma 10 tres veces, con x1 calculado antes\n.init x1=3\nvuelta: addi x1, x1, -1   # sube: ahora hay una instrucción\n        addi x2, x2, 10   # entre el cálculo de x1 y el salto\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
+  division: { t: '5 · Una división lenta, en orden', o: { mem: 'H', fwd: true, br: 'EX', ooo: false },
+    src: OOO_SRC },
+  fueradeorden: { t: '5 · Solución: ejecución fuera de orden', o: { mem: 'H', fwd: true, br: 'EX', ooo: true },
+    src: OOO_SRC },
   prediccion: { t: '3 · Solución: predicción de saltos (BTB)', o: { mem: 'H', fwd: true, br: 'EX', pred: 'BTB' },
     src: '# suma 10 cinco veces\n.init x1=5\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
 };
-const DEF = { mem: 'H', fwd: true, br: 'EX', pred: 'NT' };
+const DEF = { mem: 'H', fwd: true, br: 'EX', pred: 'NT', ooo: false };
+const BOOL = { fwd: 1, ooo: 1 };
 const opts = Object.assign({}, DEF);
 let sim = null, prog = null, cur = 1, timer = null;
 const bps = new Set();
@@ -365,13 +388,15 @@ const custom = document.createElement('option'); custom.value = ''; custom.textC
 function syncSeg() {
   document.querySelectorAll('.seg').forEach(g => {
     const k = g.dataset.opt;
-    const v = k === 'fwd' ? (opts.fwd ? '1' : '0') : opts[k];
-    g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v ? 'true' : 'false'));
+    const v = BOOL[k] ? (opts[k] ? '1' : '0') : opts[k];
+    const off = k === 'br' && opts.ooo;
+    g.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', !off && b.dataset.v === v ? 'true' : 'false'); b.disabled = off; });
   });
+  $('#brHint').textContent = opts.ooo ? 'Fuera de orden, el salto se resuelve en EX.' : 'Si la predicción falla, se anulan las instrucciones que ya entraron.';
 }
 document.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  const k = g.dataset.opt; opts[k] = k === 'fwd' ? b.dataset.v === '1' : b.dataset.v;
+  const k = g.dataset.opt; opts[k] = BOOL[k] ? b.dataset.v === '1' : b.dataset.v;
   syncSeg(); run();
 }));
 function load(k) {
@@ -387,9 +412,11 @@ let quizOn = false, quizPending = false, hits = 0, tries = 0;
 const QOPT = [
   ['none', 'Todo avanza, sin riesgos'],
   ['struct', 'Riesgo estructural'],
-  ['data', 'Riesgo de datos: burbuja'],
+  ['data', 'Riesgo de datos: hay que esperar un dato'],
   ['fwd', 'Adelantamiento'],
   ['ctl', 'Salto tomado: se anulan instrucciones'],
+  ['busy', 'Operación larga: alguien espera una unidad ocupada'],
+  ['ooo', 'Fuera de orden: una se adelanta o espera su turno para guardarse'],
 ];
 const QNAME = Object.fromEntries(QOPT);
 function answerOf(c) {
@@ -401,7 +428,8 @@ function askQuiz() {
   $('#qh').textContent = `¿Qué pasa en el ciclo ${cur + 1}?`;
   $('#qfb').textContent = ''; $('#qfb').className = 'fb';
   const box = $('#qopts'); box.textContent = '';
-  QOPT.forEach(([k, t]) => {
+  const long = prog.ins.some(I => RVPipe.LAT[I.op]);
+  QOPT.filter(([k]) => (k !== 'busy' || long || opts.ooo) && (k !== 'ooo' || opts.ooo)).forEach(([k, t]) => {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = t;
     b.onclick = () => {
       if (!quizPending) return;
@@ -436,27 +464,27 @@ $('#share').onclick = async () => {
   const u = new URL(location.origin + location.pathname);
   if (sel.value) u.searchParams.set('ejemplo', sel.value); else u.searchParams.set('prog', b64e($('#src').value));
   const eo = sel.value ? Object.assign({}, DEF, EJ[sel.value].o) : null;
-  if (!eo || ['mem', 'fwd', 'br', 'pred'].some(k => eo[k] !== opts[k])) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); u.searchParams.set('pred', opts.pred); }
+  if (!eo || ['mem', 'fwd', 'br', 'pred', 'ooo'].some(k => eo[k] !== opts[k])) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); u.searchParams.set('pred', opts.pred); u.searchParams.set('ooo', opts.ooo ? '1' : '0'); }
   try { await navigator.clipboard.writeText(u.href); $('#shareMsg').textContent = 'Enlace copiado'; }
   catch { $('#shareMsg').textContent = u.href; }
   setTimeout(() => { $('#shareMsg').textContent = ''; }, 4000);
 };
 const CFGS = [];
-['VN', 'H'].forEach(mem => [false, true].forEach(fwd => ['EX', 'ID'].forEach(br => CFGS.push({ mem, fwd, br }))));
+[false, true].forEach(ooo => ['VN', 'H'].forEach(mem => [false, true].forEach(fwd => (ooo ? ['EX'] : ['EX', 'ID']).forEach(br => CFGS.push({ ooo, mem, fwd, br })))));
 function renderCmp() {
   if (!prog) { $('#cmp').textContent = ''; return; }
   const res = CFGS.map(o => ({ o, r: RVPipe.simulate(prog, Object.assign({}, opts, o)) }));
   const best = Math.min(...res.map(x => x.r.total)), worst = Math.max(...res.map(x => x.r.total));
   const t = $('#cmp');
-  t.innerHTML = '<tr><th>Memoria</th><th>Adelantamiento</th><th>Salto en</th><th>Ciclos</th><th>CPI</th><th>Burbujas</th><th>Anuladas</th><th></th></tr>';
+  t.innerHTML = '<tr><th>Ejecución</th><th>Memoria</th><th>Adelantamiento</th><th>Salto en</th><th>Ciclos</th><th>CPI</th><th>Burbujas</th><th>Anuladas</th><th></th></tr>';
   res.forEach(({ o, r }) => {
     const tr = document.createElement('tr');
-    const isCur = o.mem === opts.mem && o.fwd === opts.fwd && o.br === opts.br;
+    const isCur = o.ooo === opts.ooo && o.mem === opts.mem && o.fwd === opts.fwd && (o.ooo || o.br === opts.br);
     if (isCur) tr.className = 'cur';
     const w = Math.round(120 * r.total / worst);
-    tr.innerHTML = `<td>${o.mem === 'VN' ? 'Von Neumann' : 'Harvard'}</td><td>${o.fwd ? 'sí' : 'no'}</td><td>${o.br}</td>`
+    tr.innerHTML = `<td>${o.ooo ? 'fuera de orden' : 'en orden'}</td><td>${o.mem === 'VN' ? 'Von Neumann' : 'Harvard'}</td><td>${o.fwd ? 'sí' : 'no'}</td><td>${o.br}</td>`
       + `<td class="n"><span class="bar" style="width:${w}px;background:var(${r.total === best ? '--ok' : '--if'})"></span><span class="${r.total === best ? 'best' : ''}">${r.total}</span></td>`
-      + `<td class="n">${(r.total / Math.max(1, r.stats.retired)).toFixed(2)}</td><td class="n">${r.stats.bubblesData + r.stats.struct}</td><td class="n">${r.stats.flushed}</td>`
+      + `<td class="n">${(r.total / Math.max(1, r.stats.retired)).toFixed(2)}</td><td class="n">${o.ooo ? '—' : r.stats.bubblesData + r.stats.struct}</td><td class="n">${r.stats.flushed}</td>`
       + `<td>${isCur ? 'en pantalla' : '<button class="btn">Usar</button>'}</td>`;
     const b = tr.querySelector('button');
     if (b) b.onclick = () => { Object.assign(opts, o); syncSeg(); run(); $('.player').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -530,6 +558,10 @@ function valOf(k, v) {
     return I.uses.length ? 'lee ' + [...new Set(I.uses)].map(r => 'x' + r).join(', ') : 'lee x0';
   }
   if (k === 'EX') {
+    if (RVPipe.LAT[op]) {
+      const n = RVPipe.lat(I), c = (row.exAt || {})[cur] || n, sym = { mul: '×', div: '÷', rem: 'mod' }[op];
+      return c < n ? `${row.a} ${sym} ${row.b}: ciclo ${c} de ${n}` : `${row.a} ${sym} ${row.b} = ${row.val}`;
+    }
     if (OPS[op]) return `${row.a} ${OPS[op]} ${row.b} = ${row.val ?? 0}`;
     if (op === 'slt') return `${row.a} < ${row.b} → ${row.val ?? 0}`;
     if (op === 'addi') return `${row.a} + ${I.imm} = ${row.val ?? 0}`;
@@ -538,14 +570,15 @@ function valOf(k, v) {
   }
   if (k === 'MEM') {
     if (op === 'lw') return `lee mem[${row.addr}] → ${row.val}`;
-    if (op === 'sw') return `mem[${row.addr}] ← ${row.store}`;
+    if (op === 'sw') return sim.ooo ? `se guarda en WB` : `mem[${row.addr}] ← ${row.store}`;
     return 'no usa la memoria';
   }
-  if (k === 'WB') return I.writes ? `x${I.rd} ← ${row.val}` : 'no escribe';
+  if (k === 'WB') return I.writes ? `x${I.rd} ← ${row.val}` : op === 'sw' && sim.ooo ? `mem[${row.addr}] ← ${row.store}` : 'no escribe';
   return '';
 }
 
 function renderDP() {
+  if (sim.ooo) return renderDPooo();
   const svg = $('#dp'); svg.textContent = '';
   const rec = sim.cyc[cur], occ = rec.occ, rows = sim.rows;
   const defs = el('defs', {});
@@ -609,7 +642,7 @@ function renderDP() {
       const sn = rec.stallNow && rec.stallNow.r === v ? rec.stallNow : null;
       if (k === 'ID' && fid.length) note(`recibe ${regsTxt(fid)} adelantado`, '--ok');
       else if (k === 'ID' && stl) note(`necesita ${regsTxt(stl.waits)}: no llega`, '--warn');
-      else if (stalled) note(k === 'ID' && sn ? `detenida: espera ${regsTxt(sn.waits)}` : 'detenida', '--warn');
+      else if (stalled) note(k === 'ID' && sn ? `detenida: espera ${regsTxt(sn.waits)}` : k === 'ID' && rec.busyNow && rec.busyNow.r === v ? 'espera: EX ocupada' : 'detenida', '--warn');
       else if (!(k === 'IF' && conf)) {
         const vt = valOf(k, v);
         if (vt) g.appendChild(el('text', { x: x + W / 2, y: Y + 96, class: 'val' + (k === 'EX' || k === 'WB' || (k === 'MEM' && RVPipe.isMemOp(rows[v].I)) ? ' k' : ''), 'text-anchor': 'middle' }, vt.length > 23 ? vt.slice(0, 22) + '…' : vt));
@@ -659,11 +692,68 @@ function renderDP() {
   }
 }
 
-const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb', bp: '--ok' };
+// fuera de orden: ventana, dos unidades y guardado en orden
+function renderDPooo() {
+  const svg = $('#dp'); svg.textContent = '';
+  const rec = sim.cyc[cur], O = rec.ooo, rows = sim.rows;
+  const Y = 50, H = 182;
+  const ws = why => !why ? '' : /^espera x(\d+)/.test(why) ? 'espera ' + why.match(/^espera (x\d+)/)[1] : why.includes('ALU') ? 'la ALU está ocupada' : why.includes('multiplicar') ? 'la unidad está ocupada' : why.includes('sw') ? 'espera un sw' : 'espera';
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+  svg.appendChild(el('text', { x: 500, y: 26, 'text-anchor': 'middle', style: 'fill:var(--muted);font-size:13px;font-weight:600' }, 'Fuera de orden: entra a EX lo que ya tiene sus datos, y se guarda en el orden del programa'));
+  const box = (x, y, w, h, c, title, sub, items, note, nl) => {
+    const g = el('g', { class: 'st oo' + (items.length ? ' on' : ''), style: `--c:var(${c})` });
+    g.appendChild(el('rect', { x, y, width: w, height: h, rx: 12, class: 'box' }));
+    g.appendChild(el('text', { x: x + 10, y: y + 22, class: 'lab2' }, title));
+    if (sub) g.appendChild(el('text', { x: x + 10, y: y + 38, class: 'desc' }, sub));
+    const y0 = y + (sub ? 60 : 44), step = 34;
+    items.slice(0, nl).forEach((i, j) => {
+      g.appendChild(el('text', { x: x + 10, y: y0 + j * step, class: 'it' }, cut(rows[i].I.text.replace(/, /g, ','), Math.floor((w - 16) / 7.6))));
+      const [t, col] = note(i);
+      if (t) g.appendChild(el('text', { x: x + 10, y: y0 + j * step + 14, class: 'nt', style: `fill:var(${col})` }, cut(t, Math.floor((w - 16) / 6))));
+    });
+    if (items.length > nl) g.appendChild(el('text', { x: x + 10, y: y + h - 8, class: 'nt', style: 'fill:var(--muted)' }, `y ${items.length - nl} más`));
+    if (!items.length) g.appendChild(el('text', { x: x + w / 2, y: y + h / 2 + 14, class: 'desc', 'text-anchor': 'middle' }, '—'));
+    svg.appendChild(g);
+  };
+  const v = k => i => [valOf(k, i), '--muted'];
+  const flow = (x1, x2, y) => svg.appendChild(el('path', { d: `M${x1},${y} H${x2}`, class: 'wire', 'marker-end': 'url(#ah2)' }));
+  const defs = el('defs', {}), mk = el('marker', { id: 'ah2', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto' });
+  mk.appendChild(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--trace)' })); defs.appendChild(mk); svg.appendChild(defs);
+  box(10, Y, 118, H, '--if', 'IF', 'Captar', O.IF, v('IF'), 1);
+  box(140, Y, 118, H, '--id', 'ID', 'Decodificar', O.ID, v('ID'), 1);
+  box(270, Y, 150, H, '--warn', 'Ventana', 'esperan sus datos', O.WIN, i => [ws(rows[i].why[cur]), '--warn'], 3);
+  box(432, Y, 150, 86, '--ex', 'EX · ALU', '', O.ALU, v('EX'), 1);
+  box(432, Y + 96, 150, 86, '--ex', 'EX · × ÷', '', O.DIV, v('EX'), 1);
+  box(594, Y, 118, H, '--mem', 'MEM', 'Memoria', O.MEM, v('MEM'), 3);
+  box(724, Y, 140, H, '--muted', 'Terminadas', 'esperan su turno', O.DONE, () => ['ya calculó', '--muted'], 3);
+  box(876, Y, 114, H, '--wb', 'WB', 'Guardar en orden', O.WB, v('WB'), 2);
+  [[128, 140], [258, 270], [420, 432], [582, 594], [712, 724], [864, 876]].forEach(([a, b]) => flow(a, b - 1, Y + H / 2));
+  // memorias
+  const memUse = O.MEM.some(i => RVPipe.isMemOp(rows[i].I)), ifUse = O.IF.length > 0, conf = !!rec.structNow;
+  const MY = 262, MH = 46;
+  const mem = (x, w, t, on, cls) => { const g = el('g', { class: 'mem' + cls }); g.appendChild(el('rect', { x, y: MY, width: w, height: MH, rx: 10 })); g.appendChild(el('text', { x: x + w / 2, y: MY + 28, 'text-anchor': 'middle' }, t)); svg.appendChild(g); };
+  if (sim.opts.mem === 'VN') {
+    mem(10, 702, conf ? 'Memoria única: la usa MEM, IF tiene que esperar' : 'Memoria única (instrucciones y datos)', 0, conf ? ' conf' : memUse || ifUse ? ' busy' : '');
+    svg.appendChild(el('path', { d: `M69,${Y + H} V${MY}`, class: 'wire' + (conf ? ' conf' : ifUse ? ' on' : '') }));
+    svg.appendChild(el('path', { d: `M653,${Y + H} V${MY}`, class: 'wire' + (memUse ? ' on' : '') }));
+  } else {
+    mem(10, 248, 'Memoria de instrucciones', 0, ifUse ? ' busy' : '');
+    mem(560, 186, 'Memoria de datos', 0, memUse ? ' busy' : '');
+    svg.appendChild(el('path', { d: `M69,${Y + H} V${MY}`, class: 'wire' + (ifUse ? ' on' : '') }));
+    svg.appendChild(el('path', { d: `M653,${Y + H} V${MY}`, class: 'wire' + (memUse ? ' on' : '') }));
+  }
+  const fl = (rec.flushNow || []).map(x => rows[x].I.text);
+  if (fl.length) svg.appendChild(el('text', { x: 990, y: MY + 28, 'text-anchor': 'end', style: 'fill:var(--bad);font-size:13px;font-weight:700' }, cut('✗ anuladas: ' + fl.join(', '), 40)));
+}
+
+const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb', bp: '--ok', busy: '--mem', ooo: '--ex' };
 function renderCode() {
   const box = $('#code'), occ = sim.cyc[cur].occ;
   const at = prog.ins.map(() => []);
-  ST.forEach(([k, , c]) => {
+  if (sim.ooo) {
+    const MK = { IF: ['IF', '--if'], ID: ['ID', '--id'], WIN: ['espera', '--warn'], ALU: ['EX', '--ex'], DIV: ['EX', '--ex'], MEM: ['MEM', '--mem'], DONE: ['lista', '--muted'], WB: ['WB', '--wb'] };
+    Object.entries(sim.cyc[cur].ooo).forEach(([k, list]) => list.forEach(v => { const r = sim.rows[v]; at[r.I.pc / 4].push({ k: MK[k][0], c: MK[k][1], stl: k === 'WIN', pred: k === 'IF' && r.predT }); }));
+  } else ST.forEach(([k, , c]) => {
     const v = occ[k]; if (v === null || v === -1) return;
     const r = sim.rows[v];
     at[r.I.pc / 4].push({ k, c, stl: (r.cells[cur] || '').startsWith('('), pred: k === 'IF' && r.predT });
@@ -748,12 +838,18 @@ function renderTable() {
         td.textContent = v;
         if (v === '--') { td.classList.add('wait'); td.title = sim.cyc[c].structNow ? 'No pudo captarse: la memoria la usa MEM' : 'Todavía no pudo captarse: IF está ocupada'; }
         else if (v === '✗') td.classList.add('kill');
+        else if (v === '···') {
+          const ri = sim.rows.indexOf(r), dn = sim.cyc[c].ooo.DONE.includes(ri);
+          td.classList.add(dn ? 'done' : 'win');
+          td.title = dn ? 'Ya terminó: espera su turno para guardarse en el orden del programa' : 'En la ventana: ' + (r.why[c] || 'espera');
+        }
         else if (v.startsWith('(')) {
           td.classList.add('bub');
           const sn = sim.cyc[c].stallNow, ri = sim.rows.indexOf(r);
-          td.title = sn && sn.r === ri ? 'Burbuja: espera ' + sn.waits.map(w => `x${w.reg} de ${sim.rows[w.P].I.text}`).join(' y ') : 'Detenida: la instrucción de adelante no avanza';
+          const bn = sim.cyc[c].busyNow;
+          td.title = sn && sn.r === ri ? 'Burbuja: espera ' + sn.waits.map(w => `x${w.reg} de ${sim.rows[w.P].I.text}`).join(' y ') : bn && bn.r === ri ? `Espera: EX está ocupada con ${sim.rows[bn.P].I.text}` : 'Detenida: la instrucción de adelante no avanza';
         }
-        else td.classList.add('s-' + v);
+        else { td.classList.add('s-' + v); if (v === 'EX' && RVPipe.lat(r.I) > 1) td.title = `EX: ciclo ${r.exAt[c]} de ${RVPipe.lat(r.I)}`; }
       }
       if (c === cur) td.classList.add('cur');
       if (v) { td.classList.add('click'); td.onclick = () => { stop(); go(c); }; }
@@ -769,7 +865,8 @@ function renderStats() {
     [N, 'ciclos en total'],
     [s.retired, 'instrucciones terminadas'],
     [s.retired + 4, 'ciclos sin ningún riesgo (instrucciones + 4)'],
-    [s.bubblesData, 'burbujas por riesgo de datos'],
+    ...(sim.ooo ? [[s.passed, 'instrucciones que se adelantaron']] : [[s.bubblesData, 'burbujas por riesgo de datos']]),
+    ...(s.busy ? [[s.busy, sim.ooo ? 'esperas por la unidad de multiplicar y dividir' : 'ciclos con EX ocupada por una operación larga']] : []),
     [s.struct, 'ciclos perdidos por riesgo estructural'],
     [s.flushed, 'instrucciones anuladas por saltos'],
     [s.fwd, 'adelantamientos'],
@@ -810,13 +907,14 @@ const urlOpts = () => {
   if (['0', '1'].includes(qs.get('fwd'))) opts.fwd = qs.get('fwd') === '1';
   if (['EX', 'ID'].includes(qs.get('br'))) opts.br = qs.get('br');
   if (['NT', 'BTB'].includes(qs.get('pred'))) opts.pred = qs.get('pred');
+  if (['0', '1'].includes(qs.get('ooo'))) opts.ooo = qs.get('ooo') === '1';
 };
 if (qs.get('prog')) {
   try { $('#src').value = b64d(qs.get('prog')); } catch { $('#src').value = ''; }
   sel.value = ''; urlOpts(); syncSeg(); run();
 } else {
   load(EJ[q] ? q : 'estructural');
-  if (['mem', 'fwd', 'br', 'pred'].some(k => qs.has(k))) { urlOpts(); syncSeg(); run(); }
+  if (['mem', 'fwd', 'br', 'pred', 'ooo'].some(k => qs.has(k))) { urlOpts(); syncSeg(); run(); }
 }
 </script>
 </body>
