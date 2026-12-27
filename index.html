@@ -217,7 +217,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     <select id="ej"></select>
     <label class="f" for="src">Programa</label>
     <textarea id="src" spellcheck="false"></textarea>
-    <p class="hint">Se admiten <code>add sub and or xor slt mul div rem addi lw sw beq bne nop</code> (<code>mul</code> tarda 2 ciclos en EX; <code>div</code> y <code>rem</code>, 4), etiquetas (<code>fin:</code>) y valores iniciales con <code>.init x4=7, mem[0]=10</code>. Los registros empiezan en 0.</p>
+    <p class="hint">Se admiten <code>add sub and or xor slt mul div rem addi lw sw beq bne jal jalr nop</code>, y las formas cortas <code>j</code>, <code>call</code> y <code>ret</code> (<code>mul</code> tarda 2 ciclos en EX; <code>div</code> y <code>rem</code>, 4), etiquetas (<code>fin:</code>) y valores iniciales con <code>.init x4=7, mem[0]=10</code>. Los registros se pueden nombrar <code>x0</code> a <code>x31</code> o con su nombre (<code>ra</code>, <code>sp</code>, <code>a0</code>…), y empiezan en 0.</p>
     <div class="err" id="err" role="alert"></div>
   </div>
   <div>
@@ -295,7 +295,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
 <section class="card" id="btbCard" hidden>
   <h2>Tabla de predicción (BTB)</h2>
   <div class="btb" id="btb"></div>
-  <p class="hint">Cada salto guarda 1 bit: qué hizo la última vez. Se consulta en IF y se actualiza cuando el salto se resuelve.</p>
+  <p class="hint">Cada salto guarda 1 bit: qué hizo la última vez (y a dónde saltó). Se consulta en IF y se actualiza cuando el salto se resuelve.</p>
 </section>
 
 <section class="grid2">
@@ -330,12 +330,19 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
       <ul><li><b>Ejecución fuera de orden:</b> lo que ya tiene sus datos se adelanta y se ejecuta mientras la división trabaja.</li><li><b>Guardar en orden:</b> los resultados se escriben en el orden del programa, así que el resultado es el mismo que en orden.</li></ul>
       <button class="btn" data-go="division">En orden</button> <button class="btn" data-go="fueradeorden">Fuera de orden</button>
     </article>
+    <article style="--c:var(--wb)">
+      <h3>Funciones</h3>
+      <p><code>jal ra, f</code> salta a la función y guarda en <code>ra</code> la dirección de vuelta; <code>ret</code> salta a lo que diga <code>ra</code>. Si la función llama a otra, <code>ra</code> se pisa.</p>
+      <ul><li><b>La pila:</b> antes de llamar, la función guarda <code>ra</code> en memoria (<code>sw ra, 0(sp)</code>) y lo recupera antes de volver. <code>sp</code> baja en cada llamada y sube al volver.</li><li><b>En el cauce:</b> cada llamada y cada vuelta son saltos que siempre se toman.</li></ul>
+      <button class="btn" data-go="funcion">Con la pila</button> <button class="btn" data-go="sinpila">Sin guardar ra</button>
+    </article>
   </div>
 </section>
 
 <footer>
   <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman, salvo con el BTB de 1 bit. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX. <code>mul</code> tarda 2 ciclos en EX, y <code>div</code> y <code>rem</code>, 4; hay una sola unidad para ellas.</p>
   <p>Fuera de orden: se decodifica una instrucción por ciclo, en orden, a una ventana de hasta 8; en cada ciclo entra a EX la más vieja que esté lista en cada unidad (una ALU y una de multiplicar y dividir); con adelantamiento, un resultado sirve al ciclo siguiente; se guardan hasta 2 resultados por ciclo, en el orden del programa; un <code>lw</code> espera a que se guarden los <code>sw</code> anteriores, y <code>sw</code> escribe la memoria al guardarse. El salto se resuelve en EX.</p>
+  <p>Funciones: <code>jal</code> y <code>jalr</code> (y <code>j</code>, <code>call</code> y <code>ret</code>) saltan siempre y guardan PC + 4 en el registro de destino; se resuelven donde se resuelven los saltos. El BTB recuerda también a dónde saltó cada uno: si <code>ret</code> vuelve a un lugar distinto que la vez anterior, falla.</p>
   <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C y capítulo 3, y Stallings, <i>Organización y Arquitectura de Computadores</i>, caps. 12.4 y 16. Otro simulador, del ciclo de instrucción: <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
 </footer>
 </div>
@@ -345,6 +352,8 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
 'use strict';
 const $ = s => document.querySelector(s);
 const OOO_SRC = '# la división tarda 4 ciclos; las demás, 1\n.init x2=20, x3=4, x5=1, x7=9, x8=2, x10=6, x11=3, x13=1, x14=4\ndiv x1, x2, x3     # x1 = 20 / 4\nadd x4, x1, x5     # necesita x1\nsub x6, x7, x8     # no depende de nadie\nand x9, x10, x11   # no depende de nadie\nor  x12, x13, x14  # no depende de nadie';
+const FN_PILA = '# cuadruple llama dos veces a doble: guarda ra en la pila\n.init sp=64, a0=3\nmain:      jal  ra, cuadruple   # va a cuadruple; ra = la vuelta\n           sw   a0, 0(x0)       # guarda el resultado\n           j    fin\ncuadruple: addi sp, sp, -4      # hace lugar en la pila\n           sw   ra, 0(sp)       # guarda ra\n           jal  ra, doble       # esto pisa ra\n           jal  ra, doble\n           lw   ra, 0(sp)       # recupera ra\n           addi sp, sp, 4       # libera el lugar\n           ret                  # vuelve a main\ndoble:     add  a0, a0, a0\n           ret\nfin:       nop';
+const FN_SINPILA = '# igual, pero cuadruple no guarda ra\n.init a0=3\nmain:      jal  ra, cuadruple\n           sw   a0, 0(x0)\n           j    fin\ncuadruple: jal  ra, doble       # ra = la vuelta a cuadruple\n           jal  ra, doble\n           ret                  # ¿a dónde vuelve?\ndoble:     add  a0, a0, a0\n           ret\nfin:       nop';
 const EJ = {
   estructural: { t: '1 · Riesgo estructural (Von Neumann)', o: { mem: 'VN', fwd: true, br: 'EX' },
     src: 'lw  x1, 0(x2)\nadd x3, x4, x5\nsub x6, x7, x8\nor  x9, x10, x11' },
@@ -372,6 +381,8 @@ const EJ = {
     src: OOO_SRC },
   fueradeorden: { t: '5 · Solución: ejecución fuera de orden', o: { mem: 'H', fwd: true, br: 'EX', ooo: true },
     src: OOO_SRC },
+  funcion: { t: '6 · Funciones: guardar ra en la pila', o: { mem: 'H', fwd: true, br: 'EX' }, src: FN_PILA },
+  sinpila: { t: '6 · Funciones: una que no guarda ra', o: { mem: 'H', fwd: true, br: 'EX' }, src: FN_SINPILA },
   prediccion: { t: '3 · Solución: predicción de saltos (BTB)', o: { mem: 'H', fwd: true, br: 'EX', pred: 'BTB' },
     src: '# suma 10 cinco veces\n.init x1=5\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
 };
@@ -552,8 +563,10 @@ const OPS = { add: '+', sub: '−', and: '&', or: '|', xor: '^' };
 function valOf(k, v) {
   const row = sim.rows[v], I = row.I, op = I.op;
   if (op === 'nop') return '';
-  if (k === 'IF') return row.predT ? `BTB: salta a «${I.labelT}»` : `PC = ${hex(I.pc)}`;
+  if (k === 'IF') return row.predT ? `BTB: salta a ${RVPipe.dest(prog, row.predTgt)}` : `PC = ${hex(I.pc)}`;
   if (k === 'ID') {
+    if (op === 'jal' && sim.opts.br === 'ID') return `salta a ${RVPipe.dest(prog, row.tgt)}`;
+    if (op === 'jalr' && sim.opts.br === 'ID') return `x${I.rs1} = ${row.a}: salta a ${hex(row.tgt)}`;
     if (RVPipe.isBranch(I) && sim.opts.br === 'ID') return row.taken ? `${row.a} vs ${row.b}: salta` : `compara x${I.rs1}, x${I.rs2}`;
     return I.uses.length ? 'lee ' + [...new Set(I.uses)].map(r => 'x' + r).join(', ') : 'lee x0';
   }
@@ -566,6 +579,8 @@ function valOf(k, v) {
     if (op === 'slt') return `${row.a} < ${row.b} → ${row.val ?? 0}`;
     if (op === 'addi') return `${row.a} + ${I.imm} = ${row.val ?? 0}`;
     if (op === 'lw' || op === 'sw') return `dir = ${row.a} + ${I.imm} = ${row.addr}`;
+    if (op === 'jal') return sim.opts.br === 'ID' ? `vuelta = ${hex(I.pc + 4)}` : `vuelta = ${hex(I.pc + 4)}; salta`;
+    if (op === 'jalr') return sim.opts.br === 'ID' ? `vuelta = ${hex(I.pc + 4)}` : `${row.a} + ${I.imm} → salta a ${hex(row.tgt)}`;
     if (RVPipe.isBranch(I)) return sim.opts.br === 'ID' ? 'ya se resolvió en ID' : `${row.a} ${op === 'beq' ? '=' : '≠'} ${row.b}? ${row.taken ? 'sí: salta' : 'no: sigue'}`;
   }
   if (k === 'MEM') {
@@ -793,11 +808,11 @@ function renderBTB() {
   $('#btb').innerHTML = brs.length ? '' : '<div>El programa no tiene saltos.</div>';
   brs.forEach(I => {
     const d = document.createElement('div');
-    const v = b[I.pc];
+    const v = b[I.pc], tk = typeof v === 'number';
     if (cur > 1 && v !== pb[I.pc]) d.className = 'ch';
-    d.innerHTML = `<span>${hex(I.pc)}  </span><span class="${v ? 'y' : 'n'}"></span>`;
+    d.innerHTML = `<span>${hex(I.pc)}  </span><span class="${tk ? 'y' : 'n'}"></span>`;
     d.firstChild.append(I.text);
-    d.lastChild.textContent = v === undefined ? 'sin datos → predice «no se toma»' : v ? 'se tomó → predice «se toma»' : 'no se tomó → predice «no se toma»';
+    d.lastChild.textContent = v === undefined ? 'sin datos → predice «no se toma»' : tk ? (RVPipe.isJump(I) ? `saltó a ${RVPipe.dest(prog, v)} → predice lo mismo` : 'se tomó → predice «se toma»') : 'no se tomó → predice «no se toma»';
     $('#btb').appendChild(d);
   });
 }
@@ -878,7 +893,7 @@ function renderStats() {
 function renderRegs() {
   const r = sim.cyc[cur].regs, p = cur > 1 ? sim.cyc[cur - 1].regs : null;
   const parts = [];
-  r.forEach((v, i) => { if (i && v !== 0) parts.push(`<div class="${p && p[i] !== v ? 'ch' : ''}"><span>x${i}</span>${v}</div>`); });
+  r.forEach((v, i) => { if (i && v !== 0) parts.push(`<div class="${p && p[i] !== v ? 'ch' : ''}"><span>${RVPipe.regLabel(i)}</span>${v}</div>`); });
   $('#regs').innerHTML = parts.join('') || '<div><span>todos en</span>0</div>';
   const m = sim.cyc[cur].mem, pm = cur > 1 ? sim.cyc[cur - 1].mem : null;
   $('#mem').innerHTML = Object.keys(m).map(Number).sort((a, b) => a - b).slice(0, 16)

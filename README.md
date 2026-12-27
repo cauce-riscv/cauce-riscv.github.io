@@ -26,7 +26,7 @@ Enlace: https://cauce-riscv.github.io/
   - **Memoria:** Von Neumann (una sola) o Harvard (instrucciones y datos por separado).
   - **Adelantamiento:** sí o no.
   - **El salto se resuelve en:** EX o ID.
-  - **Predicción de saltos:** siempre «no se toma», o un **BTB de 1 bit** que recuerda qué hizo cada salto la última vez. Con el BTB se ve su tabla, ciclo a ciclo.
+  - **Predicción de saltos:** siempre «no se toma», o un **BTB de 1 bit** que recuerda qué hizo cada salto la última vez y a dónde saltó. Con el BTB se ve su tabla, ciclo a ciclo.
   - **Ejecución:** en orden, o **fuera de orden**. Fuera de orden, el dibujo muestra la **ventana** de instrucciones que esperan sus datos, la ALU y la unidad de multiplicar y dividir por separado, y las instrucciones que ya terminaron y esperan su turno para guardarse en el orden del programa.
 - Escribir tu propio programa y compartirlo con el botón **🔗 Compartir**: copia un enlace con el programa y las opciones (`?prog=...&mem=H&fwd=1&br=EX&pred=NT&ooo=0`).
 - **🎯 Modo práctica:** antes de cada ciclo, el simulador pregunta qué va a pasar (nada, riesgo estructural, riesgo de datos, adelantamiento o salto tomado) y cuenta los aciertos.
@@ -54,13 +54,15 @@ Cada ejemplo se puede abrir directo con `?ejemplo=`, por ejemplo https://cauce-r
 | `?ejemplo=bucleord` | Solución: el mismo bucle reordenado, con `addi x1` al principio. Con el salto en ID tarda 16 ciclos, sin burbujas |
 | `?ejemplo=prediccion` | Solución: un BTB de 1 bit en un bucle de 5 vueltas; solo falla en la primera y en la última |
 | `?ejemplo=division` | Una división de 4 ciclos, en orden: `sub`, `and` y `or` esperan detrás de `add`, aunque no dependen de nadie. 12 ciclos |
+| `?ejemplo=funcion` | Funciones: `cuadruple` llama dos veces a `doble`, así que guarda `ra` en la pila antes de llamar y lo recupera antes de volver. Termina con `a0` = 12 y `ra` guardado en mem[60]: 33 ciclos con el salto en EX y 27 en ID |
+| `?ejemplo=sinpila` | La misma función sin guardar `ra`: la segunda llamada a `doble` pisa la vuelta a `main`, y `ret` salta a sí mismo para siempre (el simulador corta a los 120 ciclos) |
 | `?ejemplo=fueradeorden` | Solución: ejecución fuera de orden. `sub` y `and` se adelantan mientras la división trabaja, y los resultados se guardan en orden: 10 ciclos |
 
 El ejemplo de la división es el del episodio 12 de *Arquitectura para programadores*. El video no dibuja la etapa MEM, así que ahí cada instrucción tarda un ciclo menos (11 contra 9); la diferencia es la misma.
 
 ## Programas
 
-Instrucciones: `add sub and or xor slt mul div rem addi lw sw beq bne nop`, con registros `x0` a `x31`. `mul` tarda 2 ciclos en EX, y `div` y `rem`, 4 (como en RISC-V, dividir por 0 da −1).
+Instrucciones: `add sub and or xor slt mul div rem addi lw sw beq bne jal jalr nop`, y las formas cortas `j destino` (`jal x0, destino`), `call destino` (`jal ra, destino`) y `ret` (`jalr x0, 0(ra)`). Los registros se nombran `x0` a `x31` o con su nombre de la convención de llamadas (`zero`, `ra`, `sp`, `a0`…`a7`, `t0`…, `s0`…). `mul` tarda 2 ciclos en EX, y `div` y `rem`, 4 (como en RISC-V, dividir por 0 da −1).
 
 ```
 .init x4=7, x5=7, mem[0]=10   # valores iniciales (los demás empiezan en 0)
@@ -77,6 +79,7 @@ fin:  or   x11, x12, x13
 - Dos instrucciones no pueden estar en la misma etapa en el mismo ciclo. Si una se detiene, las que vienen detrás también.
 - Se predice que los saltos no se toman, salvo con el BTB de 1 bit, que se consulta en IF y se actualiza cuando el salto se resuelve.
 - Para simplificar, `sw` necesita sus dos registros al llegar a EX.
+- `jal` y `jalr` saltan siempre y guardan PC + 4 en su registro de destino. Se resuelven donde se resuelven los saltos (EX o ID). El BTB guarda también el destino: si `ret` vuelve a un lugar distinto que la vez anterior, la predicción falla (los procesadores reales usan además una pila de direcciones de retorno, que acá no está).
 - `mul`, `div` y `rem` usan una sola unidad, que no acepta otra operación hasta terminar. En orden, mientras siguen en EX, todo lo de atrás espera.
 - Fuera de orden:
   - Se capta y se decodifica una instrucción por ciclo, en orden, a una ventana de hasta 8.

@@ -7,6 +7,8 @@
    - Burbuja: "(ID)" = sigue en ID sin avanzar. "--" = todavía no pudo ser captada.
    - Saltos: se predice "no tomado" (o se usa un BTB de 1 bit); se resuelven al final de EX (o en ID).
    - mul tarda 2 ciclos en EX; div y rem, 4. Hay una sola unidad para ellas.
+   - jal y jalr (y sus formas cortas j, call y ret) saltan siempre y guardan la dirección de vuelta (PC + 4) en rd.
+     Se resuelven donde se resuelven los saltos; el BTB recuerda también a dónde saltó cada uno.
    - Fuera de orden (opts.ooo): se decodifica 1 por ciclo, en orden, a una ventana de hasta 8 instrucciones;
      cada ciclo entra a EX la más vieja que esté lista en cada unidad (una ALU y una de multiplicar y dividir);
      los resultados se guardan (WB) en el orden del programa, hasta 2 por ciclo. */
@@ -17,11 +19,19 @@
   const LAT = { mul: 2, div: 4, rem: 4 }; // ciclos en EX (las demás, 1)
   const lat = I => LAT[I.op] || 1;
   const ROB = 8, WIDTH = 2; // fuera de orden: ventana y resultados guardados por ciclo
-  const BR = { beq: 1, bne: 1 };
+  const BR = { beq: 1, bne: 1, jal: 1, jalr: 1 };
+  // nombres de los registros según la convención de llamadas de RISC-V
+  const ABI = { zero: 0, ra: 1, sp: 2, gp: 3, tp: 4, t0: 5, t1: 6, t2: 7, s0: 8, fp: 8, s1: 9 };
+  for (let i = 0; i < 8; i++) ABI['a' + i] = 10 + i;
+  for (let i = 2; i < 12; i++) ABI['s' + i] = 16 + i;
+  for (let i = 3; i < 7; i++) ABI['t' + i] = 25 + i;
+  const ABINAME = {}; Object.entries(ABI).forEach(([k, v]) => { if (k !== 'fp' && ABINAME[v] === undefined) ABINAME[v] = k; });
 
   function parseReg(t, ln) {
-    const m = /^x([0-9]|[12][0-9]|3[01])$/i.exec(t.trim());
-    if (!m) throw new Error(`Línea ${ln}: registro inválido «${t.trim()}» (usá x0 a x31)`);
+    const s = t.trim().toLowerCase();
+    if (ABI[s] !== undefined) return ABI[s];
+    const m = /^x([0-9]|[12][0-9]|3[01])$/.exec(s);
+    if (!m) throw new Error(`Línea ${ln}: registro inválido «${t.trim()}» (usá x0 a x31, o nombres como ra, sp y a0)`);
     return +m[1];
   }
   function parseImm(t, ln) {
@@ -42,8 +52,8 @@
       if (/^\.init\b/i.test(line)) {
         line.slice(5).split(/[\s,]+/).filter(Boolean).forEach(tok => {
           let m;
-          if ((m = /^x(\d+)=(-?\w+)$/i.exec(tok))) init[parseReg('x' + m[1], ln)] = parseImm(m[2], ln);
-          else if ((m = /^mem\[(\w+)\]=(-?\w+)$/i.exec(tok))) mem[parseImm(m[1], ln)] = parseImm(m[2], ln);
+          if ((m = /^mem\[(\w+)\]=(-?\w+)$/i.exec(tok))) mem[parseImm(m[1], ln)] = parseImm(m[2], ln);
+          else if ((m = /^(\w+)=(-?\w+)$/i.exec(tok))) init[parseReg(m[1], ln)] = parseImm(m[2], ln);
           else throw new Error(`Línea ${ln}: en .init se espera x5=10 o mem[8]=3`);
         });
         return;
@@ -69,31 +79,50 @@
         I.uses = [I.rs1]; I.writes = true;
       } else if (op === 'lw' || op === 'sw') {
         need(2);
-        const mm = /^(-?\w*)\s*\(\s*(x\d+)\s*\)$/i.exec(a[1]);
+        const mm = /^(-?\w*)\s*\(\s*(\w+)\s*\)$/i.exec(a[1]);
         if (!mm) throw new Error(`Línea ${ln}: se espera ${op} x1, 0(x2)`);
         I.imm = mm[1] === '' ? 0 : parseImm(mm[1], ln); I.rs1 = parseReg(mm[2], ln);
         if (op === 'lw') { I.rd = parseReg(a[0], ln); I.uses = [I.rs1]; I.writes = true; }
         else { I.rs2 = parseReg(a[0], ln); I.uses = [I.rs1, I.rs2]; }
-      } else if (BR[op]) {
+      } else if (op === 'beq' || op === 'bne') {
         need(3); I.rs1 = parseReg(a[0], ln); I.rs2 = parseReg(a[1], ln); I.uses = [I.rs1, I.rs2];
         pending.push([I, a[2]]);
+      } else if (op === 'jal' || op === 'j' || op === 'call') {
+        // jal rd, destino · jal destino (rd = ra) · call destino (rd = ra) · j destino (rd = x0)
+        let lab;
+        if (op === 'j') { need(1); I.rd = 0; lab = a[0]; }
+        else if (op === 'call' || a.length === 1) { need(1); I.rd = 1; lab = a[0]; }
+        else { need(2); I.rd = parseReg(a[0], ln); lab = a[1]; }
+        I.op = 'jal'; I.writes = true;
+        pending.push([I, lab]);
+      } else if (op === 'jalr' || op === 'ret') {
+        // jalr rd, imm(rs1) · jalr rd, rs1, imm · jalr rs1 (rd = ra) · ret = jalr x0, 0(ra)
+        if (op === 'ret') { need(0); I.rd = 0; I.rs1 = 1; }
+        else if (a.length === 1) { I.rd = 1; I.rs1 = parseReg(a[0], ln); }
+        else if (a.length === 2) {
+          const mm = /^(-?\w*)\s*\(\s*(\w+)\s*\)$/i.exec(a[1]);
+          if (!mm) throw new Error(`Línea ${ln}: se espera jalr ra, 0(x5)`);
+          I.rd = parseReg(a[0], ln); I.imm = mm[1] === '' ? 0 : parseImm(mm[1], ln); I.rs1 = parseReg(mm[2], ln);
+        } else { need(3); I.rd = parseReg(a[0], ln); I.rs1 = parseReg(a[1], ln); I.imm = parseImm(a[2], ln); }
+        I.op = 'jalr'; I.writes = true; I.uses = [I.rs1];
       } else if (op === 'nop') {
         need(0);
       } else {
-        throw new Error(`Línea ${ln}: instrucción desconocida «${op}». Se admiten add, sub, and, or, xor, slt, mul, div, rem, addi, lw, sw, beq, bne y nop`);
+        throw new Error(`Línea ${ln}: instrucción desconocida «${op}». Se admiten add, sub, and, or, xor, slt, mul, div, rem, addi, lw, sw, beq, bne, jal, jalr, j, call, ret y nop`);
       }
       if (I.writes && I.rd === 0) I.writes = false; // x0 no se escribe
       I.uses = I.uses.filter(r => r !== 0);
-      I.text = op === 'nop' ? 'nop' : `${op} ${a.join(', ')}`;
+      I.text = op === 'nop' || op === 'ret' ? op : `${op} ${a.join(', ')}`;
       ins.push(I);
     });
     pending.forEach(([I, lab]) => {
       if (labels[lab] === undefined) throw new Error(`Línea ${I.ln}: no existe la etiqueta «${lab}»`);
       I.target = labels[lab] * 4; I.labelT = lab;
     });
-    Object.keys(labels).forEach(l => { const k = labels[l]; if (ins[k]) ins[k].label = l; });
+    const labelAt = {};
+    Object.keys(labels).forEach(l => { const k = labels[l]; if (ins[k]) ins[k].label = l; labelAt[k * 4] = l; });
     if (!ins.length) throw new Error('El programa no tiene instrucciones');
-    return { ins, init, mem };
+    return { ins, init, mem, labelAt };
   }
 
   // resultado de una operación de la ALU o de la unidad de multiplicar y dividir (como RISC-V: div por 0 da -1)
@@ -110,7 +139,32 @@
   }
   const isMemOp = I => I.op === 'lw' || I.op === 'sw';
   const isBranch = I => !!BR[I.op];
+  const isJump = I => I.op === 'jal' || I.op === 'jalr';
+  const regLabel = r => (r && ABINAME[r] ? `x${r} (${ABINAME[r]})` : `x${r}`);
+  const hex = n => '0x' + (n >>> 0).toString(16).toUpperCase().padStart(2, '0');
+  // a dónde va un salto: la etiqueta, o la instrucción que está en esa dirección
+  const dest = (prog, a) => {
+    if (prog.labelAt && prog.labelAt[a] !== undefined) return `«${prog.labelAt[a]}»`;
+    const k = a / 4;
+    return k >= 0 && k < prog.ins.length && a % 4 === 0 ? `«${prog.ins[k].text}» (${hex(a)})` : `${hex(a)}, fuera del programa`;
+  };
+  // taken y destino de un salto, con los valores de sus registros
+  const jumpOf = (I, a, b) => ({
+    taken: I.op === 'beq' ? a === b : I.op === 'bne' ? a !== b : true,
+    tgt: I.op === 'jalr' ? ((a + I.imm) & ~1) : I.target,
+  });
   const name = I => (I.label ? I.label + ': ' : '') + I.text;
+
+  // aviso de un salto mal predicho
+  const mkCtlTxt = (prog, nextTxt) => (I, where, tk, pT, tgt, pTgt, anula, o) => {
+    const D = dest(prog, tgt), head = `${I.text} se resolvió en ${where}: `;
+    if (tk && pT) return head + `salta a ${D}, pero el BTB predijo ${dest(prog, pTgt)}. ${anula}, y se capta ${D}`;
+    if (tk && I.op === 'jalr') return head + `salta a la dirección que tiene ${regLabel(I.rs1)}: ${D}. ${anula}, y se capta ${D}`;
+    if (tk && isJump(I)) return head + `salta siempre, a ${D}${I.writes ? ` (y guarda la vuelta, ${hex(I.pc + 4)}, en ${regLabel(I.rd)})` : ''}. ${anula}, y se capta ${D}`;
+    if (tk && o.pred === 'NT') return head + `el salto se toma. ${anula}, y se capta el destino ${D}`;
+    if (tk) return head + `el salto se toma, pero el BTB predijo que no. ${anula}, y se capta el destino ${D}`;
+    return head + `el salto no se toma, pero el BTB predijo que sí. ${anula}, y se sigue con ${nextTxt(I)}`;
+  };
 
   // opts: {mem:'VN'|'H', fwd:bool, br:'EX'|'ID', pred:'NT'|'BTB', maxCycles}
   function simulate(prog, opts) {
@@ -138,7 +192,7 @@
       const I = prog.ins[k];
       pc += 4;
       rows[r].predT = false;
-      if (o.pred === 'BTB' && isBranch(I) && btb[I.pc]) { rows[r].predT = true; pc = I.target; }
+      if (o.pred === 'BTB' && isBranch(I) && typeof btb[I.pc] === 'number') { rows[r].predT = true; rows[r].predTgt = btb[I.pc]; pc = btb[I.pc]; }
       return r;
     };
     const newRow = I => { rows.push({ I, cells: {}, fate: 'ok', vals: {} }); return rows.length - 1; };
@@ -153,11 +207,13 @@
         default: v = alu(I.op, a, b, I.imm); break;
         case 'lw': { const ad = a + I.imm; row.addr = ad; v = M[ad] | 0; break; }
         case 'sw': { const ad = a + I.imm; row.addr = ad; M[ad] = b; row.store = b; break; }
-        case 'beq': row.taken = a === b; break; case 'bne': row.taken = a !== b; break;
+        case 'beq': case 'bne': case 'jal': case 'jalr': {
+          const j = jumpOf(I, a, b); row.taken = j.taken; row.tgt = j.tgt; v = I.pc + 4; break;
+        }
       }
       if (I.writes) { v = v | 0; R[I.rd] = v; row.val = v; }
     }
-    const branchTaken = r => { const I = rows[r].I, a = R[I.rs1] | 0, b = R[I.rs2] | 0; return I.op === 'beq' ? a === b : a !== b; };
+    const branchJump = r => { const I = rows[r].I; return jumpOf(I, R[I.rs1] | 0, R[I.rs2] | 0); };
 
     // ¿la instrucción en ID puede pasar a EX al final del ciclo? (s = ocupación en el ciclo actual)
     function hazard(r) {
@@ -180,13 +236,15 @@
     }
 
     const nextTxt = I => { const k = I.pc / 4 + 1; return k < prog.ins.length ? prog.ins[k].text : 'el final del programa'; };
+    const ctlTxt = mkCtlTxt(prog, nextTxt);
     // resolución de un salto: devuelve {flushed, redirect} y deja el aviso en tr
     function resolve(r, where, younger, tr) {
-      const I = rows[r].I, tk = !!rows[r].taken, pT = !!rows[r].predT;
+      const I = rows[r].I, tk = !!rows[r].taken, pT = !!rows[r].predT, tgt = rows[r].tgt, pTgt = rows[r].predTgt;
+      const D = dest(prog, tgt);
       stats.branches++;
-      if (o.pred === 'BTB') btb[I.pc] = tk;
-      if (tk === pT) {
-        if (tk) { stats.bpHit++; tr.push({ t: 'bp', txt: `${I.text} se resolvió en ${where}: el salto se toma y el BTB lo había predicho. Ya se estaba captando «${I.labelT}»: no se pierde ningún ciclo` }); }
+      if (o.pred === 'BTB') btb[I.pc] = tk ? tgt : false;
+      if (tk === pT && (!tk || pTgt === tgt)) {
+        if (tk) { stats.bpHit++; tr.push({ t: 'bp', txt: `${I.text} se resolvió en ${where}: ${isJump(I) ? 'salta a ' + D : 'el salto se toma'} y el BTB lo había predicho. Ya se estaba captando ${D}: no se pierde ningún ciclo` }); }
         else if (o.pred === 'BTB') tr.push({ t: 'bp', txt: `${I.text} se resolvió en ${where}: el salto no se toma, como se predijo. Se sigue sin perder ciclos` });
         return { flushed: [], redirect: null };
       }
@@ -194,12 +252,8 @@
       const flushed = younger.filter(live);
       const list = flushed.map(x => rows[x].I.text).join(' y ');
       const anula = flushed.length ? (flushed.length > 1 ? 'Se anulan ' : 'Se anula ') + list + (flushed.length > 1 ? ', que ya habían entrado al cauce' : ', que ya había entrado al cauce') : 'No hay nada que anular';
-      let txt;
-      if (tk && o.pred === 'NT') txt = `${I.text} se resolvió en ${where}: el salto se toma. ${anula}, y se capta el destino «${I.labelT}»`;
-      else if (tk) txt = `${I.text} se resolvió en ${where}: el salto se toma, pero el BTB predijo que no. ${anula}, y se capta el destino «${I.labelT}»`;
-      else txt = `${I.text} se resolvió en ${where}: el salto no se toma, pero el BTB predijo que sí. ${anula}, y se sigue con ${nextTxt(I)}`;
-      tr.push({ t: 'ctl', txt });
-      return { flushed, redirect: tk ? I.target : I.pc + 4 };
+      tr.push({ t: 'ctl', txt: ctlTxt(I, where, tk, pT, tgt, pTgt, anula, o) });
+      return { flushed, redirect: tk ? tgt : I.pc + 4 };
     }
 
     let c = 1;
@@ -269,7 +323,7 @@
             rows[id].fwdFrom = rows[id].fwdFrom || []; rows[id].fwdFrom.push({ reg: f.reg, P: f.P });
           });
           if (isBranch(rows[id].I) && o.br === 'ID') {
-            rows[id].taken = branchTaken(id);
+            Object.assign(rows[id], branchJump(id));
             const rs = resolve(id, 'ID', [s.IF], tr);
             flushed = rs.flushed; redirect = rs.redirect;
           }
@@ -353,7 +407,7 @@
       const I = prog.ins[k];
       const r = pend && pend.I === I ? pend : newRow(I);
       pend = null; pc += 4; r.st = 'IF'; r.predT = false;
-      if (o.pred === 'BTB' && isBranch(I) && btb[I.pc]) { r.predT = true; pc = I.target; }
+      if (o.pred === 'BTB' && isBranch(I) && typeof btb[I.pc] === 'number') { r.predT = true; r.predTgt = btb[I.pc]; pc = btb[I.pc]; }
       return r;
     };
     const inFlight = r => r.fate === 'ok' && r.st && r.st !== 'C';
@@ -363,6 +417,7 @@
       return null;
     };
     const nextTxt = I => { const k = I.pc / 4 + 1; return k < prog.ins.length ? prog.ins[k].text : 'el final del programa'; };
+    const ctlTxt = mkCtlTxt(prog, nextTxt);
     fetch();
     let c = 1, ev = [];
     while (c <= o.maxCycles) {
@@ -400,10 +455,10 @@
       for (const r of rows) {
         if (!inFlight(r) || r.st !== 'EX' || r.exN < lat(r.I) || !isBranch(r.I) || r.resolved) continue;
         r.resolved = true; stats.branches++;
-        const tk = !!r.taken, pT = !!r.predT, I = r.I;
-        if (o.pred === 'BTB') btb[I.pc] = tk;
-        if (tk === pT) {
-          if (tk) { stats.bpHit++; tr.push({ t: 'bp', txt: `${I.text} se resolvió en EX: el salto se toma y el BTB lo había predicho. No se pierde ningún ciclo` }); }
+        const tk = !!r.taken, pT = !!r.predT, I = r.I, tgt = r.tgt, pTgt = r.predTgt;
+        if (o.pred === 'BTB') btb[I.pc] = tk ? tgt : false;
+        if (tk === pT && (!tk || pTgt === tgt)) {
+          if (tk) { stats.bpHit++; tr.push({ t: 'bp', txt: `${I.text} se resolvió en EX: ${isJump(I) ? 'salta a ' + dest(prog, tgt) : 'el salto se toma'} y el BTB lo había predicho. No se pierde ningún ciclo` }); }
           else if (o.pred === 'BTB') tr.push({ t: 'bp', txt: `${I.text} se resolvió en EX: el salto no se toma, como se predijo` });
           continue;
         }
@@ -413,8 +468,8 @@
         stats.flushed += young.length;
         const list = young.map(y => y.I.text).join(', ');
         const anula = young.length ? (young.length > 1 ? `Se anulan ${list}, que ya habían entrado` : `Se anula ${list}, que ya había entrado`) : 'No hay nada que anular';
-        tr.push({ t: 'ctl', txt: tk ? `${I.text} se resolvió en EX: el salto se toma. ${anula}, y se capta el destino «${I.labelT}»` : `${I.text} se resolvió en EX: el salto no se toma, pero el BTB predijo que sí. ${anula}, y se sigue con ${nextTxt(I)}` });
-        redirect = tk ? I.target : I.pc + 4; pend = null;
+        tr.push({ t: 'ctl', txt: ctlTxt(I, 'EX', tk, pT, tgt, pTgt, anula, o) });
+        redirect = tk ? tgt : I.pc + 4; pend = null;
         break;
       }
       const live = rows.filter(inFlight);
@@ -467,7 +522,7 @@
         r.a = a; r.b = b;
         if (I.op === 'lw') { r.addr = a + I.imm; r.val = M[r.addr] | 0; }
         else if (I.op === 'sw') { r.addr = a + I.imm; r.store = b; }
-        else if (isBranch(I)) r.taken = I.op === 'beq' ? a === b : a !== b;
+        else if (isBranch(I)) { Object.assign(r, jumpOf(I, a, b)); if (I.writes) r.val = I.pc + 4; }
         else if (I.writes) r.val = alu(I.op, a, b, I.imm) | 0;
         from.forEach(f => { stats.fwd++; tr.push({ t: 'fwd', txt: `Adelantamiento: x${f.reg} pasa de ${f.P.I.text} a ${UN[u]} para ${I.text}, sin esperar a que se guarde` }); });
         const older = live.find(x => rows.indexOf(x) < rows.indexOf(r) && (x.st === 'ID' || x.st === 'WIN') && x.next !== 'EX');
@@ -513,7 +568,7 @@
     return { rows: outRows, cyc, total, stats, ideal: stats.retired + 4, opts: o, regs: R, mem: M, truncated: c > o.maxCycles, ooo: true };
   }
 
-  const api = { assemble, simulate, STAGES, name, isMemOp, isBranch, lat, LAT, WIDTH, ROB, BUB: -1 };
+  const api = { assemble, simulate, STAGES, name, isMemOp, isBranch, isJump, dest, hex, regLabel, lat, LAT, WIDTH, ROB, ABI, ABINAME, BUB: -1 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RVPipe = api;
 })(this);
