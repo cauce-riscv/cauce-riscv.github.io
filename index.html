@@ -234,8 +234,8 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
     <div class="seg" data-opt="pred"><button data-v="NT">Siempre «no se toma»</button><button data-v="BTB">BTB de 1 bit</button></div>
     <p class="hint">El BTB recuerda qué hizo cada salto la última vez. Si se tomó, la próxima vez capta directamente el destino.</p>
     <label class="f">Ejecución</label>
-    <div class="seg" data-opt="ooo"><button data-v="0">En orden</button><button data-v="1">Fuera de orden</button></div>
-    <p class="hint">Fuera de orden, una instrucción que no depende de nadie se adelanta a otra que espera. Los resultados se guardan igual en el orden del programa, hasta 2 por ciclo.</p>
+    <div class="seg" data-opt="exec"><button data-v="orden">En orden</button><button data-v="ss">Superescalar (2 vías)</button><button data-v="ooo">Fuera de orden</button></div>
+    <p class="hint" id="execHint"></p>
     <p style="margin:14px 0 0"><button class="btn pri" id="run">Simular</button></p>
   </div>
 </section>
@@ -278,7 +278,7 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
 <section class="card">
   <h2>Diagrama del cauce</h2>
   <div class="tbl"><table id="tbl"></table></div>
-  <p class="hint">«(ID)»: la instrucción sigue en ID sin avanzar (burbuja). «--»: todavía no pudo ser captada. «✗»: se anula porque el salto se tomó. Fuera de orden, «···» naranja: espera en la ventana para entrar a EX; «···» gris: ya terminó y espera su turno para guardarse.</p>
+  <p class="hint">«(ID)»: la instrucción sigue en ID sin avanzar (burbuja). «--»: todavía no pudo ser captada. «✗»: se anula porque el salto se tomó. Fuera de orden, «···» naranja: espera en la ventana para entrar a EX; «···» gris: ya terminó y espera su turno para guardarse. Superescalar: «EX·A» y «EX·B» dicen por qué vía se ejecuta.</p>
 </section>
 
 <section class="card">
@@ -336,12 +336,19 @@ select.spd{width:auto;padding:6px 8px;font-size:14px}
       <ul><li><b>La pila:</b> antes de llamar, la función guarda <code>ra</code> en memoria (<code>sw ra, 0(sp)</code>) y lo recupera antes de volver. <code>sp</code> baja en cada llamada y sube al volver.</li><li><b>En el cauce:</b> cada llamada y cada vuelta son saltos que siempre se toman.</li></ul>
       <button class="btn" data-go="funcion">Con la pila</button> <button class="btn" data-go="sinpila">Sin guardar ra</button>
     </article>
+    <article style="--c:var(--if)">
+      <h3>Superescalar</h3>
+      <p>Un cauce termina, como mucho, una instrucción por ciclo. Con dos vías se captan, decodifican y ejecutan dos a la vez, y en el mejor caso salen dos por ciclo.</p>
+      <ul><li><b>Riesgos nuevos:</b> dos que dependen entre sí no pueden entrar juntas a EX, y dos que necesitan la misma vía (por ejemplo, dos <code>lw</code>) tampoco.</li><li><b>Para el programador:</b> conviene que las instrucciones vecinas no dependan entre sí, para que puedan ir de a dos.</li></ul>
+      <button class="btn" data-go="enorden2">En orden</button> <button class="btn" data-go="superescalar">Superescalar</button>
+    </article>
   </div>
 </section>
 
 <footer>
   <p>Supuestos: cada etapa dura 1 ciclo; se capta como máximo una instrucción por ciclo, en orden; el banco de registros se escribe en la primera mitad del ciclo (WB) y se lee en la segunda (ID); si una instrucción se detiene, las que vienen detrás también; se predice que los saltos no se toman, salvo con el BTB de 1 bit. Para simplificar, <code>sw</code> necesita sus dos registros al llegar a EX. <code>mul</code> tarda 2 ciclos en EX, y <code>div</code> y <code>rem</code>, 4; hay una sola unidad para ellas.</p>
   <p>Fuera de orden: se decodifica una instrucción por ciclo, en orden, a una ventana de hasta 8; en cada ciclo entra a EX la más vieja que esté lista en cada unidad (una ALU y una de multiplicar y dividir); con adelantamiento, un resultado sirve al ciclo siguiente; se guardan hasta 2 resultados por ciclo, en el orden del programa; un <code>lw</code> espera a que se guarden los <code>sw</code> anteriores, y <code>sw</code> escribe la memoria al guardarse. El salto se resuelve en EX.</p>
+  <p>Superescalar: dos vías, en orden; en cada etapa caben 2 instrucciones y ninguna pasa a una etapa más adelantada que una anterior. La vía A tiene la ALU, la memoria y los saltos; la vía B, la ALU y la unidad de multiplicar y dividir. Dos instrucciones que dependen entre sí no entran juntas a EX; con adelantamiento, la segunda entra al ciclo siguiente. El salto se resuelve en EX.</p>
   <p>Funciones: <code>jal</code> y <code>jalr</code> (y <code>j</code>, <code>call</code> y <code>ret</code>) saltan siempre y guardan PC + 4 en el registro de destino; se resuelven donde se resuelven los saltos. El BTB recuerda también a dónde saltó cada uno: si <code>ret</code> vuelve a un lugar distinto que la vez anterior, falla.</p>
   <p>Basado en Hennessy y Patterson, <i>Computer Architecture: A Quantitative Approach</i>, apéndice C y capítulo 3, y Stallings, <i>Organización y Arquitectura de Computadores</i>, caps. 12.4 y 16. Otro simulador, del ciclo de instrucción: <a href="https://insidecpu.github.io/">InsideCPU</a>.</p>
 </footer>
@@ -354,6 +361,7 @@ const $ = s => document.querySelector(s);
 const OOO_SRC = '# la división tarda 4 ciclos; las demás, 1\n.init x2=20, x3=4, x5=1, x7=9, x8=2, x10=6, x11=3, x13=1, x14=4\ndiv x1, x2, x3     # x1 = 20 / 4\nadd x4, x1, x5     # necesita x1\nsub x6, x7, x8     # no depende de nadie\nand x9, x10, x11   # no depende de nadie\nor  x12, x13, x14  # no depende de nadie';
 const FN_PILA = '# cuadruple llama dos veces a doble: guarda ra en la pila\n.init sp=64, a0=3\nmain:      jal  ra, cuadruple   # va a cuadruple; ra = la vuelta\n           sw   a0, 0(x0)       # guarda el resultado\n           j    fin\ncuadruple: addi sp, sp, -4      # hace lugar en la pila\n           sw   ra, 0(sp)       # guarda ra\n           jal  ra, doble       # esto pisa ra\n           jal  ra, doble\n           lw   ra, 0(sp)       # recupera ra\n           addi sp, sp, 4       # libera el lugar\n           ret                  # vuelve a main\ndoble:     add  a0, a0, a0\n           ret\nfin:       nop';
 const FN_SINPILA = '# igual, pero cuadruple no guarda ra\n.init a0=3\nmain:      jal  ra, cuadruple\n           sw   a0, 0(x0)\n           j    fin\ncuadruple: jal  ra, doble       # ra = la vuelta a cuadruple\n           jal  ra, doble\n           ret                  # ¿a dónde vuelve?\ndoble:     add  a0, a0, a0\n           ret\nfin:       nop';
+const SS_SRC = '# 2 vías: las que no dependen entre sí entran juntas a EX\n.init x2=5, x3=3, x5=1, mem[4]=7\nadd  x1, x2, x3     # A y B juntas\nsub  x4, x5, x5\nlw   x6, 4(x0)      # solo la vía A llega a la memoria...\nlw   x7, 4(x0)      # ...así que esta espera\nadd  x8, x1, x4\nadd  x9, x8, x6     # necesita x8 y x6\nsw   x9, 0(x0)      # necesita x9, de la de al lado: espera';
 const EJ = {
   estructural: { t: '1 · Riesgo estructural (Von Neumann)', o: { mem: 'VN', fwd: true, br: 'EX' },
     src: 'lw  x1, 0(x2)\nadd x3, x4, x5\nsub x6, x7, x8\nor  x9, x10, x11' },
@@ -383,12 +391,20 @@ const EJ = {
     src: OOO_SRC },
   funcion: { t: '6 · Funciones: guardar ra en la pila', o: { mem: 'H', fwd: true, br: 'EX' }, src: FN_PILA },
   sinpila: { t: '6 · Funciones: una que no guarda ra', o: { mem: 'H', fwd: true, br: 'EX' }, src: FN_SINPILA },
+  enorden2: { t: '7 · El mismo código, en orden', o: { mem: 'H', fwd: true, br: 'EX' }, src: SS_SRC },
+  superescalar: { t: '7 · Superescalar: 2 instrucciones por ciclo', o: { mem: 'H', fwd: true, br: 'EX', ss: true }, src: SS_SRC },
   prediccion: { t: '3 · Solución: predicción de saltos (BTB)', o: { mem: 'H', fwd: true, br: 'EX', pred: 'BTB' },
     src: '# suma 10 cinco veces\n.init x1=5\nvuelta: addi x2, x2, 10\n        addi x1, x1, -1\n        bne  x1, x0, vuelta\n        sw   x2, 0(x0)' },
 };
-const DEF = { mem: 'H', fwd: true, br: 'EX', pred: 'NT', ooo: false };
+const DEF = { mem: 'H', fwd: true, br: 'EX', pred: 'NT', ooo: false, ss: false };
 const BOOL = { fwd: 1, ooo: 1 };
 const opts = Object.assign({}, DEF);
+const execOf = o => o.ss ? 'ss' : o.ooo ? 'ooo' : 'orden';
+const EXEC_HINT = {
+  orden: 'En orden: entra una instrucción por ciclo y, si una se detiene, las de atrás también.',
+  ss: 'Superescalar: dos vías, en orden. Se captan, decodifican y ejecutan hasta 2 instrucciones por ciclo. La vía A tiene la ALU, la memoria y los saltos; la vía B, la ALU y la unidad de multiplicar y dividir. Dos que dependen entre sí no entran juntas a EX.',
+  ooo: 'Fuera de orden, una instrucción que no depende de nadie se adelanta a otra que espera. Los resultados se guardan igual en el orden del programa, hasta 2 por ciclo.',
+};
 let sim = null, prog = null, cur = 1, timer = null;
 const bps = new Set();
 
@@ -399,15 +415,18 @@ const custom = document.createElement('option'); custom.value = ''; custom.textC
 function syncSeg() {
   document.querySelectorAll('.seg').forEach(g => {
     const k = g.dataset.opt;
-    const v = BOOL[k] ? (opts[k] ? '1' : '0') : opts[k];
-    const off = k === 'br' && opts.ooo;
+    const v = k === 'exec' ? execOf(opts) : BOOL[k] ? (opts[k] ? '1' : '0') : opts[k];
+    const off = k === 'br' && (opts.ooo || opts.ss);
     g.querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', !off && b.dataset.v === v ? 'true' : 'false'); b.disabled = off; });
   });
-  $('#brHint').textContent = opts.ooo ? 'Fuera de orden, el salto se resuelve en EX.' : 'Si la predicción falla, se anulan las instrucciones que ya entraron.';
+  $('#brHint').textContent = opts.ooo ? 'Fuera de orden, el salto se resuelve en EX.' : opts.ss ? 'Superescalar, el salto se resuelve en EX.' : 'Si la predicción falla, se anulan las instrucciones que ya entraron.';
+  $('#execHint').textContent = EXEC_HINT[execOf(opts)];
 }
 document.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  const k = g.dataset.opt; opts[k] = BOOL[k] ? b.dataset.v === '1' : b.dataset.v;
+  const k = g.dataset.opt;
+  if (k === 'exec') { opts.ooo = b.dataset.v === 'ooo'; opts.ss = b.dataset.v === 'ss'; }
+  else opts[k] = BOOL[k] ? b.dataset.v === '1' : b.dataset.v;
   syncSeg(); run();
 }));
 function load(k) {
@@ -428,6 +447,7 @@ const QOPT = [
   ['ctl', 'Salto tomado: se anulan instrucciones'],
   ['busy', 'Operación larga: alguien espera una unidad ocupada'],
   ['ooo', 'Fuera de orden: una se adelanta o espera su turno para guardarse'],
+  ['ss', 'Superescalar: dos instrucciones entran juntas a EX'],
 ];
 const QNAME = Object.fromEntries(QOPT);
 function answerOf(c) {
@@ -440,7 +460,7 @@ function askQuiz() {
   $('#qfb').textContent = ''; $('#qfb').className = 'fb';
   const box = $('#qopts'); box.textContent = '';
   const long = prog.ins.some(I => RVPipe.LAT[I.op]);
-  QOPT.filter(([k]) => (k !== 'busy' || long || opts.ooo) && (k !== 'ooo' || opts.ooo)).forEach(([k, t]) => {
+  QOPT.filter(([k]) => (k !== 'busy' || long || opts.ooo) && (k !== 'ooo' || opts.ooo) && (k !== 'ss' || opts.ss)).forEach(([k, t]) => {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = t;
     b.onclick = () => {
       if (!quizPending) return;
@@ -475,13 +495,14 @@ $('#share').onclick = async () => {
   const u = new URL(location.origin + location.pathname);
   if (sel.value) u.searchParams.set('ejemplo', sel.value); else u.searchParams.set('prog', b64e($('#src').value));
   const eo = sel.value ? Object.assign({}, DEF, EJ[sel.value].o) : null;
-  if (!eo || ['mem', 'fwd', 'br', 'pred', 'ooo'].some(k => eo[k] !== opts[k])) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); u.searchParams.set('pred', opts.pred); u.searchParams.set('ooo', opts.ooo ? '1' : '0'); }
+  if (!eo || ['mem', 'fwd', 'br', 'pred', 'ooo', 'ss'].some(k => eo[k] !== opts[k])) { u.searchParams.set('mem', opts.mem); u.searchParams.set('fwd', opts.fwd ? '1' : '0'); u.searchParams.set('br', opts.br); u.searchParams.set('pred', opts.pred); u.searchParams.set('ooo', opts.ooo ? '1' : '0'); u.searchParams.set('ss', opts.ss ? '1' : '0'); }
   try { await navigator.clipboard.writeText(u.href); $('#shareMsg').textContent = 'Enlace copiado'; }
   catch { $('#shareMsg').textContent = u.href; }
   setTimeout(() => { $('#shareMsg').textContent = ''; }, 4000);
 };
 const CFGS = [];
-[false, true].forEach(ooo => ['VN', 'H'].forEach(mem => [false, true].forEach(fwd => (ooo ? ['EX'] : ['EX', 'ID']).forEach(br => CFGS.push({ ooo, mem, fwd, br })))));
+['orden', 'ss', 'ooo'].forEach(x => ['VN', 'H'].forEach(mem => [false, true].forEach(fwd => (x === 'orden' ? ['EX', 'ID'] : ['EX']).forEach(br => CFGS.push({ ooo: x === 'ooo', ss: x === 'ss', mem, fwd, br })))));
+const EXEC_NAME = { orden: 'en orden', ss: 'superescalar', ooo: 'fuera de orden' };
 function renderCmp() {
   if (!prog) { $('#cmp').textContent = ''; return; }
   const res = CFGS.map(o => ({ o, r: RVPipe.simulate(prog, Object.assign({}, opts, o)) }));
@@ -490,10 +511,10 @@ function renderCmp() {
   t.innerHTML = '<tr><th>Ejecución</th><th>Memoria</th><th>Adelantamiento</th><th>Salto en</th><th>Ciclos</th><th>CPI</th><th>Burbujas</th><th>Anuladas</th><th></th></tr>';
   res.forEach(({ o, r }) => {
     const tr = document.createElement('tr');
-    const isCur = o.ooo === opts.ooo && o.mem === opts.mem && o.fwd === opts.fwd && (o.ooo || o.br === opts.br);
+    const isCur = execOf(o) === execOf(opts) && o.mem === opts.mem && o.fwd === opts.fwd && (o.ooo || o.ss || o.br === opts.br);
     if (isCur) tr.className = 'cur';
     const w = Math.round(120 * r.total / worst);
-    tr.innerHTML = `<td>${o.ooo ? 'fuera de orden' : 'en orden'}</td><td>${o.mem === 'VN' ? 'Von Neumann' : 'Harvard'}</td><td>${o.fwd ? 'sí' : 'no'}</td><td>${o.br}</td>`
+    tr.innerHTML = `<td>${EXEC_NAME[execOf(o)]}</td><td>${o.mem === 'VN' ? 'Von Neumann' : 'Harvard'}</td><td>${o.fwd ? 'sí' : 'no'}</td><td>${o.br}</td>`
       + `<td class="n"><span class="bar" style="width:${w}px;background:var(${r.total === best ? '--ok' : '--if'})"></span><span class="${r.total === best ? 'best' : ''}">${r.total}</span></td>`
       + `<td class="n">${(r.total / Math.max(1, r.stats.retired)).toFixed(2)}</td><td class="n">${o.ooo ? '—' : r.stats.bubblesData + r.stats.struct}</td><td class="n">${r.stats.flushed}</td>`
       + `<td>${isCur ? 'en pantalla' : '<button class="btn">Usar</button>'}</td>`;
@@ -594,6 +615,7 @@ function valOf(k, v) {
 
 function renderDP() {
   if (sim.ooo) return renderDPooo();
+  if (sim.ss) return renderDPss();
   const svg = $('#dp'); svg.textContent = '';
   const rec = sim.cyc[cur], occ = rec.occ, rows = sim.rows;
   const defs = el('defs', {});
@@ -761,11 +783,64 @@ function renderDPooo() {
   if (fl.length) svg.appendChild(el('text', { x: 990, y: MY + 28, 'text-anchor': 'end', style: 'fill:var(--bad);font-size:13px;font-weight:700' }, cut('✗ anuladas: ' + fl.join(', '), 40)));
 }
 
-const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb', bp: '--ok', busy: '--mem', ooo: '--ex' };
+// superescalar: dos lugares por etapa y dos vías en EX
+function renderDPss() {
+  const svg = $('#dp'); svg.textContent = '';
+  const rec = sim.cyc[cur], O = rec.ooo, rows = sim.rows;
+  const Y = 50, H = 182;
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const ws = why => !why ? 'detenida' : /^espera x(\d+)/.test(why) ? 'espera ' + why.match(/^espera (x\d+)/)[1] : why.startsWith('no puede entrar') ? 'depende de la de al lado' : why.includes('ocupada') ? 'la vía está ocupada' : why.includes('vía') ? 'su vía está en uso' : 'detenida';
+  svg.appendChild(el('text', { x: 500, y: 26, 'text-anchor': 'middle', style: 'fill:var(--muted);font-size:13px;font-weight:600' }, 'Superescalar de 2 vías: hasta 2 instrucciones por etapa, siempre en orden'));
+  const box = (x, y, w, h, c, title, sub, items, nl, k) => {
+    const g = el('g', { class: 'st oo' + (items.length ? ' on' : ''), style: `--c:var(${c})` });
+    g.appendChild(el('rect', { x, y, width: w, height: h, rx: 12, class: 'box' }));
+    g.appendChild(el('text', { x: x + 10, y: y + 22, class: 'lab2' }, title));
+    if (sub) g.appendChild(el('text', { x: x + 10, y: y + 38, class: 'desc' }, sub));
+    const y0 = y + (sub ? 60 : 44), step = 40;
+    items.slice(0, nl).forEach((i, j) => {
+      const r = rows[i], stl = (r.cells[cur] || '').startsWith('(');
+      g.appendChild(el('text', { x: x + 10, y: y0 + j * step, class: 'it' }, cut(r.I.text.replace(/, /g, ','), Math.floor((w - 16) / 7.6))));
+      const t = stl ? ws(r.why[cur]) : valOf(k, i);
+      if (t) g.appendChild(el('text', { x: x + 10, y: y0 + j * step + 14, class: 'nt', style: `fill:var(${stl ? '--warn' : '--muted'})` }, cut(t, Math.floor((w - 16) / 6))));
+    });
+    if (!items.length) g.appendChild(el('text', { x: x + w / 2, y: y + h / 2 + 14, class: 'desc', 'text-anchor': 'middle' }, '—'));
+    svg.appendChild(g);
+  };
+  const flow = (x1, x2, y) => svg.appendChild(el('path', { d: `M${x1},${y} H${x2}`, class: 'wire', 'marker-end': 'url(#ah3)' }));
+  const defs = el('defs', {}), mk = el('marker', { id: 'ah3', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto' });
+  mk.appendChild(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--trace)' })); defs.appendChild(mk); svg.appendChild(defs);
+  box(10, Y, 170, H, '--if', 'IF', 'Captar 2', O.IF, 2, 'IF');
+  box(200, Y, 170, H, '--id', 'ID', 'Decodificar 2', O.ID, 2, 'ID');
+  box(390, Y, 210, 86, '--ex', 'EX · vía A', 'ALU, memoria, saltos', O.ALU, 1, 'EX');
+  box(390, Y + 96, 210, 86, '--ex', 'EX · vía B', 'ALU, × ÷', O.DIV, 1, 'EX');
+  box(620, Y, 180, H, '--mem', 'MEM', 'Memoria', O.MEM, 2, 'MEM');
+  box(820, Y, 170, H, '--wb', 'WB', 'Escribir 2', O.WB, 2, 'WB');
+  [[180, 200], [370, 390], [600, 620], [800, 820]].forEach(([a, b]) => flow(a, b - 1, Y + H / 2));
+  const memUse = O.MEM.some(i => RVPipe.isMemOp(rows[i].I)), ifUse = O.IF.length > 0, conf = !!rec.structNow;
+  const MY = 262, MH = 46;
+  const mem = (x, w, t, cls) => { const g = el('g', { class: 'mem' + cls }); g.appendChild(el('rect', { x, y: MY, width: w, height: MH, rx: 10 })); g.appendChild(el('text', { x: x + w / 2, y: MY + 28, 'text-anchor': 'middle' }, t)); svg.appendChild(g); };
+  if (sim.opts.mem === 'VN') {
+    mem(10, 790, conf ? 'Memoria única: la usa MEM, IF tiene que esperar' : 'Memoria única (instrucciones y datos)', conf ? ' conf' : memUse || ifUse ? ' busy' : '');
+    svg.appendChild(el('path', { d: `M95,${Y + H} V${MY}`, class: 'wire' + (conf ? ' conf' : ifUse ? ' on' : '') }));
+    svg.appendChild(el('path', { d: `M710,${Y + H} V${MY}`, class: 'wire' + (memUse ? ' on' : '') }));
+  } else {
+    mem(10, 300, 'Memoria de instrucciones', ifUse ? ' busy' : '');
+    mem(600, 220, 'Memoria de datos', memUse ? ' busy' : '');
+    svg.appendChild(el('path', { d: `M95,${Y + H} V${MY}`, class: 'wire' + (ifUse ? ' on' : '') }));
+    svg.appendChild(el('path', { d: `M710,${Y + H} V${MY}`, class: 'wire' + (memUse ? ' on' : '') }));
+  }
+  const fl = (rec.flushNow || []).map(x => rows[x].I.text);
+  if (fl.length) svg.appendChild(el('text', { x: 990, y: MY + 28, 'text-anchor': 'end', style: 'fill:var(--bad);font-size:13px;font-weight:700' }, cut('✗ anuladas: ' + fl.join(', '), 30)));
+}
+
+const KC = { struct: '--bad', data: '--warn', fwd: '--ok', ctl: '--if', wb: '--wb', bp: '--ok', busy: '--mem', ooo: '--ex', ss: '--ex' };
 function renderCode() {
   const box = $('#code'), occ = sim.cyc[cur].occ;
   const at = prog.ins.map(() => []);
-  if (sim.ooo) {
+  if (sim.ss) {
+    const MK = { IF: ['IF', '--if'], ID: ['ID', '--id'], ALU: ['EX·A', '--ex'], DIV: ['EX·B', '--ex'], MEM: ['MEM', '--mem'], WB: ['WB', '--wb'] };
+    Object.entries(sim.cyc[cur].ooo).forEach(([k, list]) => list.forEach(v => { const r = sim.rows[v]; if (MK[k]) at[r.I.pc / 4].push({ k: MK[k][0], c: MK[k][1], stl: (r.cells[cur] || '').startsWith('('), pred: k === 'IF' && r.predT }); }));
+  } else if (sim.ooo) {
     const MK = { IF: ['IF', '--if'], ID: ['ID', '--id'], WIN: ['espera', '--warn'], ALU: ['EX', '--ex'], DIV: ['EX', '--ex'], MEM: ['MEM', '--mem'], DONE: ['lista', '--muted'], WB: ['WB', '--wb'] };
     Object.entries(sim.cyc[cur].ooo).forEach(([k, list]) => list.forEach(v => { const r = sim.rows[v]; at[r.I.pc / 4].push({ k: MK[k][0], c: MK[k][1], stl: k === 'WIN', pred: k === 'IF' && r.predT }); }));
   } else ST.forEach(([k, , c]) => {
@@ -862,9 +937,13 @@ function renderTable() {
           td.classList.add('bub');
           const sn = sim.cyc[c].stallNow, ri = sim.rows.indexOf(r);
           const bn = sim.cyc[c].busyNow;
-          td.title = sn && sn.r === ri ? 'Burbuja: espera ' + sn.waits.map(w => `x${w.reg} de ${sim.rows[w.P].I.text}`).join(' y ') : bn && bn.r === ri ? `Espera: EX está ocupada con ${sim.rows[bn.P].I.text}` : 'Detenida: la instrucción de adelante no avanza';
+          td.title = sim.ss ? 'Detenida: ' + (r.why[c] || 'la instrucción de adelante no avanza') : sn && sn.r === ri ? 'Burbuja: espera ' + sn.waits.map(w => `x${w.reg} de ${sim.rows[w.P].I.text}`).join(' y ') : bn && bn.r === ri ? `Espera: EX está ocupada con ${sim.rows[bn.P].I.text}` : 'Detenida: la instrucción de adelante no avanza';
         }
-        else { td.classList.add('s-' + v); if (v === 'EX' && RVPipe.lat(r.I) > 1) td.title = `EX: ciclo ${r.exAt[c]} de ${RVPipe.lat(r.I)}`; }
+        else {
+          td.classList.add('s-' + v);
+          if (v === 'EX' && RVPipe.lat(r.I) > 1) td.title = `EX: ciclo ${r.exAt[c]} de ${RVPipe.lat(r.I)}`;
+          if (v === 'EX' && sim.ss) { td.textContent = 'EX' + (r.lane === 'B' ? '·B' : '·A'); td.title = (td.title ? td.title + ', ' : 'EX ') + `por la vía ${r.lane}`; }
+        }
       }
       if (c === cur) td.classList.add('cur');
       if (v) { td.classList.add('click'); td.onclick = () => { stop(); go(c); }; }
@@ -879,7 +958,8 @@ function renderStats() {
   const items = [
     [N, 'ciclos en total'],
     [s.retired, 'instrucciones terminadas'],
-    [s.retired + 4, 'ciclos sin ningún riesgo (instrucciones + 4)'],
+    [sim.ss ? sim.ideal : s.retired + 4, sim.ss ? 'ciclos sin ningún riesgo, con 2 vías (instrucciones ÷ 2 + 4)' : 'ciclos sin ningún riesgo (instrucciones + 4)'],
+    ...(sim.ss ? [[s.dual, 'ciclos en que entraron 2 juntas a EX']] : []),
     ...(sim.ooo ? [[s.passed, 'instrucciones que se adelantaron']] : [[s.bubblesData, 'burbujas por riesgo de datos']]),
     ...(s.busy ? [[s.busy, sim.ooo ? 'esperas por la unidad de multiplicar y dividir' : 'ciclos con EX ocupada por una operación larga']] : []),
     [s.struct, 'ciclos perdidos por riesgo estructural'],
@@ -923,13 +1003,14 @@ const urlOpts = () => {
   if (['EX', 'ID'].includes(qs.get('br'))) opts.br = qs.get('br');
   if (['NT', 'BTB'].includes(qs.get('pred'))) opts.pred = qs.get('pred');
   if (['0', '1'].includes(qs.get('ooo'))) opts.ooo = qs.get('ooo') === '1';
+  if (['0', '1'].includes(qs.get('ss'))) { opts.ss = qs.get('ss') === '1'; if (opts.ss) opts.ooo = false; }
 };
 if (qs.get('prog')) {
   try { $('#src').value = b64d(qs.get('prog')); } catch { $('#src').value = ''; }
   sel.value = ''; urlOpts(); syncSeg(); run();
 } else {
   load(EJ[q] ? q : 'estructural');
-  if (['mem', 'fwd', 'br', 'pred', 'ooo'].some(k => qs.has(k))) { urlOpts(); syncSeg(); run(); }
+  if (['mem', 'fwd', 'br', 'pred', 'ooo', 'ss'].some(k => qs.has(k))) { urlOpts(); syncSeg(); run(); }
 }
 </script>
 </body>

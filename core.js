@@ -11,7 +11,10 @@
      Se resuelven donde se resuelven los saltos; el BTB recuerda también a dónde saltó cada uno.
    - Fuera de orden (opts.ooo): se decodifica 1 por ciclo, en orden, a una ventana de hasta 8 instrucciones;
      cada ciclo entra a EX la más vieja que esté lista en cada unidad (una ALU y una de multiplicar y dividir);
-     los resultados se guardan (WB) en el orden del programa, hasta 2 por ciclo. */
+     los resultados se guardan (WB) en el orden del programa, hasta 2 por ciclo.
+   - Superescalar (opts.ss): 2 vías, en orden; se captan, decodifican, ejecutan y guardan hasta 2 por ciclo.
+     Vía A: ALU, memoria y saltos. Vía B: ALU y la unidad de multiplicar y dividir.
+     Dos instrucciones que dependen entre sí no entran juntas a EX. */
 (function (root) {
   'use strict';
   const STAGES = ['IF', 'ID', 'EX', 'MEM', 'WB'];
@@ -168,7 +171,8 @@
 
   // opts: {mem:'VN'|'H', fwd:bool, br:'EX'|'ID', pred:'NT'|'BTB', maxCycles}
   function simulate(prog, opts) {
-    const o = Object.assign({ mem: 'H', fwd: false, br: 'EX', pred: 'NT', ooo: false, maxCycles: 120 }, opts);
+    const o = Object.assign({ mem: 'H', fwd: false, br: 'EX', pred: 'NT', ooo: false, ss: false, maxCycles: 120 }, opts);
+    if (o.ss) return simulateSS(prog, Object.assign(o, { br: 'EX', ooo: false }));
     if (o.ooo) return simulateOOO(prog, Object.assign(o, { br: 'EX' }));
     const btb = {}; // BTB de 1 bit: pc del salto -> se tomó la última vez
     const R = new Array(32).fill(0), M = {};
@@ -568,7 +572,190 @@
     return { rows: outRows, cyc, total, stats, ideal: stats.retired + 4, opts: o, regs: R, mem: M, truncated: c > o.maxCycles, ooo: true };
   }
 
-  const api = { assemble, simulate, STAGES, name, isMemOp, isBranch, isJump, dest, hex, regLabel, lat, LAT, WIDTH, ROB, ABI, ABINAME, BUB: -1 };
+  // superescalar de 2 vías, en orden: se captan, decodifican, ejecutan y guardan hasta 2 instrucciones por ciclo.
+  // Vía A: ALU, memoria (lw, sw) y saltos. Vía B: ALU y la unidad de multiplicar y dividir.
+  // Ninguna instrucción pasa a una etapa más adelantada que la de una instrucción anterior.
+  function simulateSS(prog, o) {
+    const btb = {};
+    const R = new Array(32).fill(0), M = {};
+    Object.entries(prog.init).forEach(([k, v]) => { R[k] = v | 0; });
+    for (let a = 0; a < 64; a += 4) M[a] = 0;
+    Object.entries(prog.mem).forEach(([k, v]) => { M[k] = v | 0; });
+    const rows = [], cyc = [];
+    const stats = { bubblesData: 0, struct: 0, flushed: 0, retired: 0, fwd: 0, branches: 0, mispred: 0, bpHit: 0, busy: 0, passed: 0, dual: 0 };
+    const ORD = { IF: 0, ID: 1, EX: 2, MEM: 3, WB: 4, C: 5 };
+    const SLOT = 2;
+    const fitsA = I => !LAT[I.op], fitsB = I => !(isMemOp(I) || isBranch(I));
+    const LANE = { A: 'la vía A', B: 'la vía B' };
+    const needTxt = I => isMemOp(I) ? 'solo la vía A llega a la memoria' : isBranch(I) ? 'los saltos van por la vía A' : 'solo la vía B multiplica y divide';
+    let pc = 0;
+    const inFlight = r => r.fate === 'ok' && r.st && r.st !== 'C';
+    const producer = (r, reg) => {
+      for (let i = rows.indexOf(r) - 1; i >= 0; i--) { const p = rows[i]; if (p.fate === 'ok' && p.st && p.I.writes && p.I.rd === reg) return p; }
+      return null;
+    };
+    const nextTxt = I => { const k = I.pc / 4 + 1; return k < prog.ins.length ? prog.ins[k].text : 'el final del programa'; };
+    const ctlTxt = mkCtlTxt(prog, nextTxt);
+    const inProg = () => pc % 4 === 0 && pc / 4 >= 0 && pc / 4 < prog.ins.length;
+    // capta hasta llenar IF (2 lugares); un salto que el BTB predice tomado corta la captación de ese ciclo
+    const fetch = n => {
+      while (n-- > 0 && inProg()) {
+        const I = prog.ins[pc / 4];
+        const r = { I, cells: {}, fate: 'ok', st: 'IF', why: {}, exAt: {}, predT: false };
+        rows.push(r); pc += 4;
+        if (o.pred === 'BTB' && isBranch(I) && typeof btb[I.pc] === 'number') { r.predT = true; r.predTgt = btb[I.pc]; pc = btb[I.pc]; break; }
+      }
+    };
+    fetch(SLOT);
+    let c = 1, ev = [];
+    while (c <= o.maxCycles) {
+      const rec = { events: ev, btb: Object.assign({}, btb), flushNow: [], ooo: { IF: [], ID: [], WIN: [], ALU: [], DIV: [], MEM: [], DONE: [], WB: [] } };
+      ev = [];
+      rows.forEach((r, i) => {
+        if (r.fate === 'flushed') { if (r.flushAt === c) { r.cells[c] = '✗'; rec.flushNow.push(i); } return; }
+        if (!r.st || r.st === 'C') return;
+        if (r.st === 'EX' && !r.stalled) { r.exN = (r.exN || 0) + 1; r.exAt[c] = r.exN; }
+        r.cells[c] = r.stalled ? `(${r.st})` : r.st;
+        rec.ooo[r.st === 'EX' ? (r.lane === 'A' ? 'ALU' : 'DIV') : r.st].push(i);
+      });
+      // MEM: lw lee y sw escribe la memoria de datos
+      rows.forEach(r => {
+        if (r.fate !== 'ok' || r.st !== 'MEM' || r.memDone) return;
+        r.memDone = true;
+        if (r.I.op === 'lw') r.val = M[r.addr] | 0;
+        if (r.I.op === 'sw') M[r.addr] = r.store;
+      });
+      // WB: se escribe el banco de registros (en la primera mitad del ciclo)
+      rows.forEach(r => {
+        if (r.fate !== 'ok' || r.st !== 'WB') return;
+        if (r.I.writes) { R[r.I.rd] = r.val; rec.events.push({ t: 'wb', txt: `${r.I.text} escribe x${r.I.rd} = ${r.val}` }); }
+        stats.retired++; r.done = c;
+      });
+      if (rec.ooo.WB.length > 1) rec.events.push({ t: 'wb', txt: `Se guardan ${rec.ooo.WB.length} resultados en el mismo ciclo` });
+      rec.regs = R.slice(); rec.mem = Object.assign({}, M);
+      const firstAt = k => { const i = rows.findIndex(r => r.fate === 'ok' && r.st === k); return i < 0 ? null : i; };
+      rec.occ = { IF: firstAt('IF'), ID: firstAt('ID'), EX: null, MEM: null, WB: null };
+      cyc[c] = rec;
+
+      // ---- transición al ciclo c+1
+      const tr = ev;
+      rows.forEach(r => { if (r.fate === 'ok' && r.st === 'WB') r.st = 'C'; });
+      // 1) un salto que termina EX se resuelve
+      let redirect = null;
+      for (const r of rows) {
+        if (!inFlight(r) || r.st !== 'EX' || r.exN < lat(r.I) || !isBranch(r.I) || r.resolved) continue;
+        r.resolved = true; stats.branches++;
+        const tk = !!r.taken, pT = !!r.predT, I = r.I, tgt = r.tgt, pTgt = r.predTgt;
+        if (o.pred === 'BTB') btb[I.pc] = tk ? tgt : false;
+        if (tk === pT && (!tk || pTgt === tgt)) {
+          if (tk) { stats.bpHit++; tr.push({ t: 'bp', txt: `${I.text} se resolvió en EX: ${isJump(I) ? 'salta a ' + dest(prog, tgt) : 'el salto se toma'} y el BTB lo había predicho. No se pierde ningún ciclo` }); }
+          else if (o.pred === 'BTB') tr.push({ t: 'bp', txt: `${I.text} se resolvió en EX: el salto no se toma, como se predijo` });
+          continue;
+        }
+        stats.mispred++;
+        const young = rows.slice(rows.indexOf(r) + 1).filter(inFlight);
+        young.forEach(y => { y.fate = 'flushed'; y.flushAt = c + 1; });
+        stats.flushed += young.length;
+        const list = young.map(y => y.I.text).join(', ');
+        const anula = young.length ? (young.length > 1 ? `Se anulan ${list}, que ya habían entrado` : `Se anula ${list}, que ya había entrado`) : 'No hay nada que anular';
+        tr.push({ t: 'ctl', txt: ctlTxt(I, 'EX', tk, pT, tgt, pTgt, anula, o) });
+        redirect = tk ? tgt : I.pc + 4;
+        break;
+      }
+      // 2) cada instrucción avanza, de la más vieja a la más nueva
+      const live = rows.filter(inFlight);
+      const cnt = { IF: 0, ID: 0, EX: 0, MEM: 0, WB: 0 }, lane = { A: null, B: null };
+      let minNext = ORD.C;
+      const issued = [];
+      for (const r of live) {
+        const I = r.I, s = r.st;
+        let t, why = null, kind = null;
+        const from = [];
+        if (s === 'MEM') t = 'WB';
+        else if (s === 'EX') t = (r.exN || 0) < lat(I) ? 'EX' : 'MEM';
+        else if (s === 'IF') t = 'ID';
+        else {
+          // ID → EX: en orden; ¿están sus datos?; ¿hay una vía libre que le sirva?
+          t = 'EX';
+          if (ORD.EX > minNext) { why = 'la instrucción de adelante no avanza'; kind = 'hold'; }
+          if (!why) for (const reg of I.uses) {
+            const P = producer(r, reg);
+            if (!P || P.st === 'C') continue;
+            const exDone = P.st === 'EX' && P.exN >= lat(P.I);
+            const ok = o.fwd ? (P.st === 'MEM' || P.st === 'WB' || (exDone && P.I.op !== 'lw')) : P.st === 'WB';
+            if (!ok) {
+              kind = 'data';
+              why = P.st === 'ID' ? `no puede entrar a EX junto con ${P.I.text}: necesita x${reg}, que esa todavía no calculó`
+                : `espera x${reg} de ${P.I.text}`;
+              break;
+            }
+            if (P.st !== 'WB') from.push({ reg, P });
+          }
+          let L = null;
+          if (!why) {
+            // si sirve para las dos, deja libre la vía que necesita la que viene detrás en ID
+            const mate = live.find(x => x !== r && x.st === 'ID' && rows.indexOf(x) > rows.indexOf(r));
+            const both = fitsA(I) && fitsB(I);
+            const cand = both ? (mate && !fitsB(mate.I) ? ['B', 'A'] : ['A', 'B']) : fitsA(I) ? ['A'] : ['B'];
+            L = cand.find(x => !lane[x]) || null;
+            if (!L) {
+              const x = lane[cand[0]];
+              const long = x.st === 'EX' && (x.exN || 0) < lat(x.I);
+              kind = long ? 'busy' : 'struct';
+              why = long ? `espera: ${LANE[cand[0]]} está ocupada con ${x.I.text}`
+                : `espera: ${LANE[cand[0]]} la usa ${x.I.text}${cand.length === 1 ? ' (' + needTxt(I) + ')' : ''}`;
+            }
+          }
+          if (why) t = 'ID';
+          else {
+            r.lane = L; lane[L] = r; issued.push(r);
+            const val = reg => { const P = producer(r, reg); return P && P.st !== 'C' ? P.val | 0 : R[reg] | 0; };
+            const a = val(I.rs1), b = val(I.rs2);
+            r.a = a; r.b = b;
+            if (I.op === 'lw') r.addr = a + I.imm;
+            else if (I.op === 'sw') { r.addr = a + I.imm; r.store = b; }
+            else if (isBranch(I)) { Object.assign(r, jumpOf(I, a, b)); if (I.writes) r.val = I.pc + 4; }
+            else if (I.writes) r.val = alu(I.op, a, b, I.imm) | 0;
+            from.forEach(f => { stats.fwd++; tr.push({ t: 'fwd', txt: `Adelantamiento: x${f.reg} pasa de ${f.P.I.text} a ${LANE[L]} para ${I.text}, sin esperar a WB` }); });
+          }
+        }
+        // en orden: ninguna queda más adelante que una anterior, y hay 2 lugares por etapa
+        if (t !== s && t !== 'EX' && (ORD[t] > minNext || cnt[t] >= SLOT)) { t = s; why = 'la instrucción de adelante no avanza'; kind = 'hold'; }
+        if (s === 'EX' && t === 'EX') lane[r.lane] = r;
+        r.next = t; cnt[t]++;
+        minNext = Math.min(minNext, ORD[t]);
+        const computing = s === 'EX' && t === 'EX' && (r.exN || 0) < lat(I);
+        r.nextStalled = t === s && !computing;
+        if (r.nextStalled) {
+          r.why[c + 1] = why;
+          if (kind === 'data') stats.bubblesData++;
+          if (kind === 'struct') stats.struct++;
+          if (kind === 'busy') stats.busy++;
+          if (kind !== 'hold' && r.lastWhy !== why) tr.push({ t: kind, txt: `${I.text} ${why}` });
+          r.lastWhy = why;
+        } else r.lastWhy = null;
+      }
+      if (issued.length === 2) { stats.dual++; tr.push({ t: 'ss', txt: `${issued[0].I.text} y ${issued[1].I.text} entran juntas a EX, una por cada vía` }); }
+      live.forEach(r => { r.st = r.next; r.stalled = r.nextStalled; delete r.next; delete r.nextStalled; });
+      // 3) captación
+      if (redirect !== null) pc = redirect;
+      const free = SLOT - rows.filter(r => inFlight(r) && r.st === 'IF').length;
+      const memBusy = rows.find(r => inFlight(r) && r.st === 'MEM' && isMemOp(r.I));
+      if (free > 0 && inProg()) {
+        if (o.mem === 'VN' && memBusy) {
+          stats.struct++; rec.structNext = true;
+          tr.push({ t: 'struct', txt: `Riesgo estructural: ${memBusy.I.text} usa la memoria en MEM, así que no se puede captar en IF (hay una sola memoria)` });
+        } else fetch(free);
+      }
+      if (!rows.some(inFlight) && !inProg()) break;
+      c++;
+    }
+    for (let k = 1; k < cyc.length - 1; k++) cyc[k + 1].structNow = !!cyc[k].structNext;
+    const total = cyc.length - 1;
+    return { rows, cyc, total, stats, ideal: Math.ceil(stats.retired / 2) + 4, opts: o, regs: R, mem: M, truncated: c > o.maxCycles, ss: true };
+  }
+
+  const api = { assemble, simulate, SS_LANES: 2, STAGES, name, isMemOp, isBranch, isJump, dest, hex, regLabel, lat, LAT, WIDTH, ROB, ABI, ABINAME, BUB: -1 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RVPipe = api;
 })(this);
